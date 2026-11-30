@@ -6,7 +6,7 @@
   "description": "Smart Roster Management System assessment project",
   "scripts": {
     "test": "node --test",
-    "start": "node server.mjs",
+    "start": "vite preview --host 0.0.0.0",
     "dev": "vite --host 127.0.0.1",
     "build": "vite build"
   },
@@ -15,5 +15,8 @@
   },
   "devDependencies": {
     "vite": "^8.4.0"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
   }
 }

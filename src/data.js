@@ -73,3 +73,8 @@ export const seedData = {
   absences:[],versions:[],
   weeklyOffHistory:[]
 };
+
+/** A genuinely clean workspace: reusable process/shift catalogues, no fictional records. */
+export function createEmptyWorkspaceData(){
+  return {pods:[],podLeads:[],processCatalog:structuredClone(seedData.processCatalog),brands:[],employees:[],bundles:[],eligibility:[],requirements:[],holidays:[],shifts:structuredClone(seedData.shifts),absences:[],versions:[],weeklyOffHistory:[]};
+}

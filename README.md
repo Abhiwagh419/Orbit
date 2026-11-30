@@ -2,11 +2,11 @@
 
 A browser-based monthly workforce roster planner created for the Datastraw Technologies Full Stack AI Developer Intern assessment.
 
-> **Delivery status:** Orbit now includes Supabase email/password authentication, Manager-role authorization, persisted sessions, and cloud workspace snapshot persistence. Apply `supabase/migrations/001_workspace_state.sql` after the existing base schema. The scheduling engine and validation still run in the browser; cloud persistence currently stores a JSONB workspace snapshot rather than writing each domain entity to the normalized relational tables. This is a single-workspace assessment implementation, not a fully hardened multi-tenant production service.
+> **Delivery status:** Orbit now includes Supabase email/password authentication, Manager-role authorization, persisted sessions, and cloud workspace snapshot persistence. Apply `supabase/migrations/001_workspace_state.sql`, `002_manager_policy_hardening.sql`, and `003_workspace_concurrency.sql` after the existing base schema. The scheduling engine and validation still run in the browser; cloud persistence currently stores a JSONB workspace snapshot rather than writing each domain entity to the normalized relational tables. This is a single-workspace assessment implementation, not a fully hardened multi-tenant production service.
 
 ## Run locally
 
-Requirements: Node.js 22.12 or newer. Configure `.env.local` using `.env.example`, then install dependencies and start Vite:
+Requirements: Node.js 20.19+ or 22.12+. Configure `.env.local` using `.env.example`, then install dependencies and start Vite:
 
 ```bash
 npm ci
@@ -21,9 +21,10 @@ npm test
 
 ## Assessment coverage
 
-- 33 rostered employees, 3 pod leads, 3 initial pods, 20 fictional brands and 5 process types.
+- Optional assessment dataset: 33 fictional employees, 3 pod leads, 3 pods, 20 fictional brands and 5 process types. New workspaces start empty; managers explicitly load the assessment demo when needed.
 - 16/20 brands use a single-resource staffing pattern; 4 use multi-resource patterns.
 - Brand and process-level operating calendars: 365 days, no Sundays, no public holidays, or no Sundays/public holidays.
+- Date-specific process exceptions to force a process open/closed or override its minimum staffing for a selected date.
 - Process-level minimum staffing, employee eligibility tiers and cross-trained relief resources.
 - Employee-specific weekly offs, planned leave, unavailability and comp-off dates.
 - Monthly roster generation for variable month lengths and leap years.
@@ -31,7 +32,10 @@ npm test
 - Coverage health, dated coverage gaps and hard validation findings.
 - Manual assignment add/remove with full revalidation.
 - Employee and brand editing; add employees, brands, pods and brand processes; configure process calendars and minimum staffing; add/remove eligibility allocations.
-- Record post-generation absence/unavailability and regenerate to evaluate replacement capacity.
+- Record post-generation absence/unavailability, preview its impact, and receive ranked same-day replacement recommendations.
+- Apply a replacement directly to a draft; the full roster is revalidated after the change.
+- Review monthly workload fairness metrics (average, minimum, maximum, range and standard deviation).
+- Explicitly load or clear the fictional assessment dataset; new workspaces start empty.
 - Publication gate, read-only published snapshots, workspace activity history and CSV export.
 - Manager-only Supabase sign-in and cloud persistence via the `workspace_state` JSONB snapshot.
 
@@ -39,11 +43,11 @@ npm test
 
 - Supabase Auth handles email/password sign-in and persisted sessions.
 - The app reads the authenticated user's `public.profiles` record and denies access unless the role is `MANAGER`.
-- The complete workspace snapshot is saved to `public.workspace_state`; RLS restricts access to Manager profiles.
+- The complete workspace snapshot is saved to `public.workspace_state`; RLS restricts access to Manager profiles. Migration 003 adds revision-checked writes to reject stale concurrent updates.
 - Browser `localStorage` is retained as a cache, not the source of truth after cloud hydration.
 - The JSONB snapshot is an intentional compatibility bridge for the existing string-ID scheduling model. It is not a substitute for normalized relational persistence, server-side validation, or atomic publication.
 
-See `docs/SUPABASE-SETUP.md` for setup and security limitations.
+See `docs/SUPABASE-SETUP.md` for setup and security limitations. Apply migrations `001_workspace_state.sql`, `002_manager_policy_hardening.sql`, and `003_workspace_concurrency.sql` in order.
 
 ## Scheduling design
 
@@ -79,23 +83,24 @@ See `docs/SUPABASE-SETUP.md` for setup and security limitations.
 
 ## Known limitations — disclose these in the demo
 
-1. Browser-local storage only; data does not synchronize across browsers or users.
-2. No authentication, server-side authorization, or database-backed audit log.
-3. Weekly offs are fixed per employee and are not automatically optimized across the month.
-4. The daily matching approach is deterministic but not a globally optimal month-wide schedule. A matching failure is reported as uncovered demand, not a proof that no valid monthly plan exists.
-5. All sample employees use one General shift (10:00–19:00 IST); shift compatibility is not yet configurable.
-6. Comp-off is represented as an unavailable date; accrual and balance accounting are not implemented.
-7. Bundle compatibility is a manager-configured business assumption. Incorrectly grouping independently staffed processes can understate demand.
-8. Local activity history and published snapshots can be changed by someone with access to the browser profile; they are not a security boundary.
-9. The Supabase schema in `supabase/schema.sql` is a starter artifact only. It has not been integrated or verified against a live project.
+1. Scheduling and validation execute in the browser; there is no trusted server-side scheduling or atomic publish transaction.
+2. Cloud persistence uses one Manager-protected JSONB workspace snapshot. Domain entities are not yet normalized into the relational starter tables.
+3. The activity history and published snapshots live inside that editable workspace snapshot; they are not tamper-proof audit records.
+4. The application currently supports a single Manager workspace. Pod-lead/viewer workflows and pod-scoped access are not implemented.
+5. Weekly offs are fixed per employee; the generator balances monthly assignment counts among equally eligible employees but does not optimize weekly-off placement. The fairness panel is diagnostic and does not override availability or eligibility constraints.
+6. The four plan strategies are deterministic scoring variants over the same daily matching engine; they are not four independent solver implementations. Plan comparison is heuristic and does not prove global optimality. The daily matching approach is not a globally optimal month-wide schedule. A matching failure is reported as uncovered demand, not a proof that no valid monthly plan exists. Replacement recommendations rank feasible same-day candidates but do not optimize the entire month.
+7. All sample employees use one General shift (10:00–19:00 IST); shift compatibility is not yet configurable.
+8. Comp-off is represented as an unavailable date; accrual and balance accounting are not implemented.
+9. Bundle compatibility is a Manager-configured business assumption. Incorrectly grouping independently staffed processes can understate demand.
+10. Revision-checked writes reject stale multi-browser saves, but the conflict path, live RLS denial for non-Managers, and production deployment still require verification against the configured Supabase project. Conflicts require a reload and manual reapplication; there is no automatic merge.
 
 ## Verification status
 
 See [`docs/IMPLEMENTATION-STATUS.md`](docs/IMPLEMENTATION-STATUS.md) for the exact implemented/unverified breakdown and checks performed.
 
-## Supabase backend starter
+## Supabase backend
 
-See [`docs/SUPABASE-SETUP.md`](docs/SUPABASE-SETUP.md). Never put a Supabase `service_role` key in browser code. Do not claim connected persistence or authentication until the app has been integrated and tested against a real Supabase project.
+See [`docs/SUPABASE-SETUP.md`](docs/SUPABASE-SETUP.md). The frontend uses Supabase Auth and the `workspace_state` table. Never put a Supabase `service_role` key in browser code. Live persistence and authorization must still be verified against the target Supabase project.
 
 ## Project structure
 
@@ -110,11 +115,14 @@ src/
 tests/
   engine.test.js  automated scheduling and validation tests
 supabase/
-  schema.sql      PostgreSQL/RLS starter schema (not connected)
+  schema.sql      PostgreSQL/RLS relational starter schema
+  migrations/     workspace snapshot, Manager policy hardening and concurrency control
 docs/
   approach-note.md
   assumptions.md
   demo-script.md
+  ASSESSMENT-TRACEABILITY.md
+  FINAL-READINESS-CHECKLIST.md
   SUPABASE-SETUP.md
 .env.example
 ```
@@ -128,8 +136,8 @@ docs/
 5. **How are conflicts and insufficient staffing handled?** The validator reports dated findings with affected brand/process and actual versus required staffing. Managers must correct the configuration or draft; invalid rosters cannot be published through the UI workflow.
 6. **What is automated and what remains under human control?** Slot matching, coverage calculation and validation are automated. Eligibility, bundle compatibility, holidays, approved absences and publication decisions remain manager-controlled.
 7. **What changes if team and brand counts double?** Move state to normalized PostgreSQL, introduce authenticated server-side APIs and transaction-safe roster generation, add effective-dated configuration, scoped permissions, concurrency tests and solver-backed optimization if constraints warrant it.
-8. **What would be improved with one additional week?** Complete Supabase authentication/persistence and server-side roster workflows first; then add automated weekly-off optimization, stronger fairness metrics, end-to-end tests and operational reporting.
+8. **What would be improved with one additional week?** Replace the JSONB snapshot with normalized relational persistence, move validation and publication into trusted server-side transactions, add concurrency and end-to-end tests, then optimize weekly-off placement and operational reporting.
 
 ## Deployment
 
-The current application is static and can be hosted on Vercel or Netlify by publishing the repository root. Verify the public URL in a private/incognito browser after deployment. This deploys the browser demo only; it does not create shared persistence or authentication.
+Build with `npm run build` and deploy the generated `dist/` directory. Configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in the hosting provider. Verify login, reload persistence, second-browser persistence and non-Manager denial on the deployed URL. The app uses Supabase for authentication and workspace snapshots; scheduling remains client-side.

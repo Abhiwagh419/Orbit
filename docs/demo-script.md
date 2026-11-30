@@ -1,7 +1,7 @@
 # 3–5 minute demo walkthrough
 
 ## 0:00–0:30 — Context
-- Sign in using the Manager account, then point out the 33 rostered employees, 20 brands and 3 pods.
+- Sign in using the Manager account. From the clean workspace, explicitly load the assessment demo dataset, then point out the 33 rostered employees, 20 brands and 3 pods.
 - Explain that 16 brands use a single-resource model and 4 use multi-resource staffing.
 - Mention that each process has its own calendar and minimum staffing rule.
 
@@ -25,22 +25,23 @@
 
 ## 3:15–4:00 — Change impact
 - Open **Changes & validation** and record an approved leave for an employee on a working date.
-- Regenerate the roster. The generator excludes the absent employee and attempts to allocate an eligible relief resource.
-- If a coverage gap remains, open **Coverage** and point to the affected date/process.
+- Show the non-mutating impact preview: affected assignment count, new validation findings and ranked replacement candidates.
+- Apply a recommended replacement and show that the complete draft is revalidated. If no eligible replacement exists, show the hard coverage gap and explain that Manager intervention is required.
 - Alternatively, remove a work cell in a draft roster to intentionally create a coverage gap; show that the validator blocks publication.
 
-## 4:00–4:40 — Manager resolution and publication
+## 4:00–4:35 — Manager resolution and publication
 - Add a manual assignment in an empty cell using an eligible available employee and the matching bundle.
 - Show that the roster is revalidated immediately.
 - If all hard findings are cleared, publish the roster. Show the read-only published state.
 - Export the roster as CSV.
 
-## 4:40–5:00 — Technical close
+## 4:35–4:50 — Technical close
 - Explain the daily bipartite matching approach and independent demand recomputation in the validator.
-- Be transparent: this assessment MVP uses browser-local persistence. A secured shared PostgreSQL/Supabase backend and authentication are the next production step.
+- Be transparent: Supabase Auth and a Manager-protected JSONB workspace snapshot are implemented, while scheduling and validation still execute in the browser. This is not yet a normalized multi-tenant production architecture.
 
-## 4:00–5:00 — Persistence and controls
+## 4:50–5:00 — Persistence and controls
 - Refresh the page and show that the Manager session is restored.
-- Show the cloud-save status after a change.
+- Show the cloud-save status after a change. Explain that revision-checked writes reject stale saves from another session rather than silently overwriting newer data.
 - Sign out and show that the workspace is no longer accessible until a Manager signs in again.
 - Be transparent that scheduling and validation execute in the browser and that the current persistence layer stores a JSONB workspace snapshot; do not claim server-side scheduling or normalized entity writes.
+- For the final evaluation workspace, use the top-right reset control to clear the fictional dataset; the Manager can reload the assessment demo later if needed.

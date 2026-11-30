@@ -1,5 +1,7 @@
 export function monthDates(month){
-  const [y,m]=month.split('-').map(Number); const count=new Date(y,m,0).getDate();
+  if(typeof month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw new Error('Month must use YYYY-MM format with a valid month.');
+  const [y,m]=month.split('-').map(Number);if(y<2000||y>2100)throw new Error('Roster year must be between 2000 and 2100.');
+  const count=new Date(y,m,0).getDate();
   return Array.from({length:count},(_,i)=>`${month}-${String(i+1).padStart(2,'0')}`);
 }
 const weekday = date => new Date(`${date}T12:00:00`).getDay();
@@ -17,14 +19,14 @@ function processOperates(brand,date,holidays,calendar=brand.calendar){
 }
 function getDemand(bundle,brand,date,data,overrideMap){
   const activeProcesses=bundle.processIds.filter(pid=>{
-    const pOverride=overrideMap.get(`${pid}|${date}`);
+    const pOverride=overrideMap.get(`${bundle.id}|${pid}|${date}`)??overrideMap.get(`*|${pid}|${date}`);
     if(pOverride?.isOperating===false)return false;
     if(pOverride?.isOperating===true)return true;
     const req=data.requirements?.find(r=>r.bundleId===bundle.id&&r.processId===pid);
     return processOperates(brand,date,data.holidays,req?.calendar??brand.calendar);
   });
   if(!activeProcesses.length)return {activeProcesses,demand:0};
-  const demands=activeProcesses.map(pid=>overrideMap.get(`${pid}|${date}`)?.minStaff ?? data.requirements?.find(r=>r.bundleId===bundle.id&&r.processId===pid)?.minStaff ?? bundle.defaultMinStaff);
+  const demands=activeProcesses.map(pid=>(overrideMap.get(`${bundle.id}|${pid}|${date}`)??overrideMap.get(`*|${pid}|${date}`))?.minStaff ?? data.requirements?.find(r=>r.bundleId===bundle.id&&r.processId===pid)?.minStaff ?? bundle.defaultMinStaff);
   return {activeProcesses,demand:Math.max(...demands)};
 }
 function buildOverrideMap(overrides=[]){
@@ -33,7 +35,7 @@ function buildOverrideMap(overrides=[]){
     const start=new Date(`${o.fromDate}T12:00:00`),end=new Date(`${o.toDate}T12:00:00`);
     for(let d=new Date(start);d<=end;d.setDate(d.getDate()+1)){
       const date=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-      map.set(`${o.processId}|${date}`,{isOperating:o.isOperating,minStaff:o.minStaff});
+      map.set(`${o.bundleId??'*'}|${o.processId}|${date}`,{isOperating:o.isOperating,minStaff:o.minStaff});
     }
   }
   return map;
@@ -46,11 +48,23 @@ function employeeUnavailable(employee,date,data){
   if(absence)return absence.type;
   return null;
 }
-function candidateRank(employee,slot,data,dayLoad){
-  const tiers=data.eligibility.filter(e=>e.employeeId===employee.id&&e.bundleId===slot.bundle.id&&slot.activeProcesses.includes(e.processId)).map(e=>e.tier);
-  if(!tiers.length)return 999;
+function candidateRank(employee,slot,data,monthlyLoad,strategy='BALANCED_SLA'){
+  const tiers=data.eligibility
+    .filter(e=>e.employeeId===employee.id&&e.bundleId===slot.bundle.id&&slot.activeProcesses.includes(e.processId))
+    .map(e=>e.tier);
+  if(!tiers.length)return Number.POSITIVE_INFINITY;
   const tier=tiers.includes('PRIMARY')?0:tiers.includes('BACKUP')?1:2;
-  return tier*100+dayLoad.get(employee.id)*10+(Number(employee.id.split('-')[1])||0)/100;
+  // Strategies only rank candidates after hard eligibility/availability filtering.
+  // They never trade a hard constraint for a softer objective.
+  const load=monthlyLoad.get(employee.id)??0;
+  const samePod=employee.podId===slot.brand.podId;
+  const preferred=(employee.preferredBundleIds||[]).includes(slot.bundle.id)||(employee.preferredBrandIds||[]).includes(slot.brand.id);
+  const stableId=employee.id.split('-').at(-1).replace(/\D/g,'');
+  const tie=(Number(stableId)||0)/100000;
+  if(strategy==='FAIRNESS_FIRST') return load*10000+tier*100+(!samePod?10:0)+tie;
+  if(strategy==='PREFERENCE_FIRST') return (preferred?0:1)*100000+tier*1000+load*10+(!samePod?1:0)+tie;
+  if(strategy==='LOWEST_RISK') return tier*100000+(!samePod?10000:0)+load*100+tie;
+  return tier*100000+load*100+(!samePod?10:0)+tie;
 }
 function maximumMatching(slots,candidates){
   const order=slots.map((slot,i)=>({slot,i,choices:candidates[i]})).sort((a,b)=>a.choices.length-b.choices.length||b.slot.priority-a.slot.priority);
@@ -68,9 +82,10 @@ function maximumMatching(slots,candidates){
   for(const item of order)augment(item,new Set());
   return slotToEmployee;
 }
-export function generateRoster({month,data,overrides=[]}){
+export function generateRoster({month,data,overrides=[],strategy='BALANCED_SLA'}){
   const dates=monthDates(month),overrideMap=buildOverrideMap(overrides),assignments=[],dayMarks=[],demandRows=[],issues=[];
   const employees=data.employees.filter(e=>e.isRostered);
+  const monthlyLoad=new Map(employees.map(e=>[e.id,0]));
   const bundles=data.bundles.filter(b=>data.brands.some(br=>br.id===b.brandId&&br.isActive));
   for(const date of dates){
     for(const employee of employees){
@@ -86,11 +101,14 @@ export function generateRoster({month,data,overrides=[]}){
       for(let n=0;n<demand;n++)slots.push({bundle,brand,activeProcesses,slotNo:n+1,priority:demand*10+activeProcesses.length});
     }
     const available=employees.filter(e=>!employeeUnavailable(e,date,data));
-    const candidates=slots.map(slot=>available.filter(e=>slot.activeProcesses.every(pid=>data.eligibility.some(el=>el.employeeId===e.id&&el.bundleId===slot.bundle.id&&el.processId===pid))).sort((a,b)=>candidateRank(a,slot,data,new Map())-candidateRank(b,slot,data,new Map())));
+    const candidates=slots.map(slot=>available
+      .filter(e=>slot.activeProcesses.every(pid=>data.eligibility.some(el=>el.employeeId===e.id&&el.bundleId===slot.bundle.id&&el.processId===pid)))
+      .sort((a,b)=>candidateRank(a,slot,data,monthlyLoad,strategy)-candidateRank(b,slot,data,monthlyLoad,strategy)));
     const matched=maximumMatching(slots,candidates);
     for(const [slotIndex,employee] of matched){
       const slot=slots[slotIndex];
       assignments.push({id:`${date}:${slot.bundle.id}:${employee.id}`,date,employeeId:employee.id,brandId:slot.brand.id,bundleId:slot.bundle.id,processIds:slot.activeProcesses,slotNo:slot.slotNo,locked:false,source:'GENERATED'});
+      monthlyLoad.set(employee.id,(monthlyLoad.get(employee.id)??0)+1);
       const row=demandRows.find(r=>r.date===date&&r.bundleId===slot.bundle.id); if(row)row.assigned++;
     }
     for(let i=0;i<slots.length;i++)if(!matched.has(i)){
@@ -99,13 +117,15 @@ export function generateRoster({month,data,overrides=[]}){
     }
   }
   // Weekly-off consistency is explicit: each rostered employee has one configured weekday off in every ISO week.
-  const roster={id:`draft-${month}`,month,status:'DRAFT',assignments,dayMarks,demandRows,issues,createdAt:new Date().toISOString(),version:1,overrides};
+  const roster={id:`draft-${month}`,month,status:'DRAFT',strategy,assignments,dayMarks,demandRows,issues,createdAt:new Date().toISOString(),version:1,overrides};
   const validation=validateRoster(roster,data);
   roster.issues=validation.issues;roster.validation=validation;roster.demandRows=validation.demandRows;
   return roster;
 }
 export function validateRoster(roster,data){
   const issues=[],employees=new Map(data.employees.map(e=>[e.id,e])),brands=new Map(data.brands.map(b=>[b.id,b])),bundles=new Map(data.bundles.map(b=>[b.id,b])),overrideMap=buildOverrideMap(roster.overrides||[]),monthSet=new Set(monthDates(roster.month));
+  if(!data.employees.some(employee=>employee.isRostered))issues.push({severity:'HARD',code:'EMPTY_WORKFORCE',message:'Add at least one rostered employee before validating or publishing.'});
+  if(!data.brands.some(brand=>brand.isActive))issues.push({severity:'HARD',code:'NO_ACTIVE_BRANDS',message:'Add or activate at least one brand before validating or publishing.'});
   const assignedByDay=new Set(),coverage=new Map(),expectedDemandRows=[];
   // Recompute operating demand from configuration; do not trust the generator's cached demand rows.
   for(const date of monthDates(roster.month))for(const bundle of bundles.values()){
@@ -114,17 +134,20 @@ export function validateRoster(roster,data){
     if(demand>0)expectedDemandRows.push({date,brandId:brand.id,bundleId:bundle.id,processIds:activeProcesses,demand,assigned:0});
   }
   for(const a of roster.assignments){
+    let assignmentValid=true;
     const key=`${a.employeeId}|${a.date}`;
-    if(assignedByDay.has(key))issues.push({severity:'HARD',code:'DOUBLE_BOOKING',date:a.date,employeeId:a.employeeId,message:`${employees.get(a.employeeId)?.name??a.employeeId} has more than one full-shift assignment.`});
+    if(assignedByDay.has(key)){issues.push({severity:'HARD',code:'DOUBLE_BOOKING',date:a.date,employeeId:a.employeeId,message:`${employees.get(a.employeeId)?.name??a.employeeId} has more than one full-shift assignment.`});assignmentValid=false;}
     assignedByDay.add(key);
     const employee=employees.get(a.employeeId);
-    if(!employee)issues.push({severity:'HARD',code:'UNKNOWN_EMPLOYEE',date:a.date,message:`Assignment references an unknown employee.`});
-    else {const unavailable=employeeUnavailable(employee,a.date,data);if(unavailable)issues.push({severity:'HARD',code:'UNAVAILABLE_ASSIGNMENT',date:a.date,employeeId:a.employeeId,message:`${employee.name} is assigned despite ${unavailable.toLowerCase().replace('_',' ')}.`});}
+    if(!employee){issues.push({severity:'HARD',code:'UNKNOWN_EMPLOYEE',date:a.date,message:`Assignment references an unknown employee.`});assignmentValid=false;}
+    else {const unavailable=employeeUnavailable(employee,a.date,data);if(unavailable){issues.push({severity:'HARD',code:'UNAVAILABLE_ASSIGNMENT',date:a.date,employeeId:a.employeeId,message:`${employee.name} is assigned despite ${unavailable.toLowerCase().replace('_',' ')}.`});assignmentValid=false;}}
     const bundle=bundles.get(a.bundleId),brand=brands.get(a.brandId);
-    if(!monthSet.has(a.date))issues.push({severity:'HARD',code:'OUT_OF_MONTH_ASSIGNMENT',date:a.date,employeeId:a.employeeId,message:`Assignment is outside the selected roster month.`});
-    if(!bundle||!brand||bundle.brandId!==a.brandId||!a.processIds.length||!a.processIds.every(p=>bundle.processIds.includes(p)&&data.eligibility.some(e=>e.employeeId===a.employeeId&&e.bundleId===a.bundleId&&e.processId===p)))issues.push({severity:'HARD',code:'INELIGIBLE_ASSIGNMENT',date:a.date,employeeId:a.employeeId,message:`Employee is not eligible for every process in this assignment.`});
-    else {const active=getDemand(bundle,brand,a.date,data,overrideMap).activeProcesses;if(!a.processIds.every(p=>active.includes(p)))issues.push({severity:'HARD',code:'CLOSED_PROCESS_ASSIGNMENT',date:a.date,employeeId:a.employeeId,message:`Assignment includes a process that is not operating on this date.`});}
-    for(const p of a.processIds){const k=`${a.date}|${a.bundleId}|${p}`;coverage.set(k,(coverage.get(k)||0)+1);}
+    if(!monthSet.has(a.date)){issues.push({severity:'HARD',code:'OUT_OF_MONTH_ASSIGNMENT',date:a.date,employeeId:a.employeeId,message:`Assignment is outside the selected roster month.`});assignmentValid=false;}
+    if(!bundle||!brand||bundle.brandId!==a.brandId||!Array.isArray(a.processIds)||!a.processIds.length||!a.processIds.every(p=>bundle.processIds.includes(p)&&data.eligibility.some(e=>e.employeeId===a.employeeId&&e.bundleId===a.bundleId&&e.processId===p))){issues.push({severity:'HARD',code:'INELIGIBLE_ASSIGNMENT',date:a.date,employeeId:a.employeeId,message:`Employee is not eligible for every process in this assignment.`});assignmentValid=false;}
+    else {const active=getDemand(bundle,brand,a.date,data,overrideMap).activeProcesses;if(!a.processIds.every(p=>active.includes(p))){issues.push({severity:'HARD',code:'CLOSED_PROCESS_ASSIGNMENT',date:a.date,employeeId:a.employeeId,message:`Assignment includes a process that is not operating on this date.`});assignmentValid=false;}}
+    // Invalid assignments must not count toward service coverage. This is critical
+    // for change-impact previews and replacement recommendations after an absence.
+    if(assignmentValid)for(const p of a.processIds){const k=`${a.date}|${a.bundleId}|${p}`;coverage.set(k,(coverage.get(k)||0)+1);}
   }
   for(const row of expectedDemandRows){
     const counts=row.processIds.map(p=>coverage.get(`${row.date}|${row.bundleId}|${p}`)||0);
@@ -141,6 +164,7 @@ export function validateRoster(roster,data){
   return {valid:unique.length===0,hardCount:unique.length,issues:unique,checkedAssignments:roster.assignments.length,checkedDemandRows:expectedDemandRows.length,demandRows:expectedDemandRows};
 }
 export function applyAssignmentEdit(roster,{date,employeeId,bundleId,data}){
+  if(roster.status==='PUBLISHED'||roster.status==='ARCHIVED')throw new Error('Published and archived rosters are immutable. Generate a new draft first.');
   const next=structuredClone(roster);const employee=data.employees.find(e=>e.id===employeeId),bundle=data.bundles.find(b=>b.id===bundleId),brand=data.brands.find(b=>b.id===bundle?.brandId);
   if(!employee||!bundle||!brand)throw new Error('Select a valid employee and process bundle.');
   const unavailable=employeeUnavailable(employee,date,data);if(unavailable)throw new Error(`${employee.name} is unavailable: ${unavailable.toLowerCase().replace('_',' ')}.`);
@@ -171,3 +195,134 @@ export function removeAssignment(roster,assignmentId,data){
   next.validation=validateRoster(next,data);next.issues=next.validation.issues;next.demandRows=next.validation.demandRows;
   return next;
 }
+
+/**
+ * Rank eligible same-day replacement candidates for an uncovered bundle slot.
+ * Hard constraints are filtered first; scoring only orders feasible candidates.
+ */
+export function recommendReplacements({roster,data,date,employeeId=null,bundleId,limit=5}){
+  if(!roster||!data||!date||!bundleId)throw new Error('Roster, data, date and bundle are required.');
+  const bundle=data.bundles.find(item=>item.id===bundleId);
+  if(!bundle)throw new Error('The requested process bundle does not exist.');
+  const brand=data.brands.find(item=>item.id===bundle.brandId);
+  if(!brand||!brand.isActive)throw new Error('The brand is not active.');
+  const overrideMap=buildOverrideMap(roster.overrides||[]);
+  const active=getDemand(bundle,brand,date,data,overrideMap).activeProcesses;
+  if(!active.length)return [];
+  const assignedToday=new Set(roster.assignments.filter(a=>a.date===date).map(a=>a.employeeId));
+  const monthlyLoad=new Map(data.employees.map(e=>[e.id,roster.assignments.filter(a=>a.employeeId===e.id).length]));
+  const candidates=data.employees.filter(employee=>employee.isRostered&&employee.id!==employeeId&&!assignedToday.has(employee.id)&&!employeeUnavailable(employee,date,data)&&active.every(pid=>data.eligibility.some(el=>el.employeeId===employee.id&&el.bundleId===bundleId&&el.processId===pid)));
+  return candidates.map(employee=>{
+    const tiers=active.map(pid=>data.eligibility.find(el=>el.employeeId===employee.id&&el.bundleId===bundleId&&el.processId===pid)?.tier??'RELIEF');
+    const tier=tiers.includes('PRIMARY')?0:tiers.includes('BACKUP')?1:2;
+    const load=monthlyLoad.get(employee.id)||0;
+    const samePod=employee.podId===brand.podId;
+    const score=tier*10000+load*100+(samePod?0:10);
+    const reasons=[tier===0?'Primary eligible':tier===1?'Backup eligible':'Relief eligible',`${load} assignments this month`,samePod?'Same operational pod':'Cross-pod support'];
+    return {employee,score,load,tier:tier===0?'PRIMARY':tier===1?'BACKUP':'RELIEF',reasons};
+  }).sort((a,b)=>a.score-b.score||a.employee.name.localeCompare(b.employee.name)).slice(0,Math.max(1,Math.min(20,limit)));
+}
+
+/** Compare a proposed absence with the current roster without mutating either input. */
+export function analyzeChangeImpact({roster,data,change}){
+  if(!roster||!data||!change?.employeeId||!change?.date||!change?.type)throw new Error('A roster, data and complete absence change are required.');
+  if(roster.status==='PUBLISHED')throw new Error('Published rosters are immutable. Generate a draft before simulating changes.');
+  const employee=data.employees.find(e=>e.id===change.employeeId);
+  if(!employee)throw new Error('The selected employee does not exist.');
+  if(!monthDates(roster.month).includes(change.date))throw new Error('The change date must be inside the roster month.');
+  const before=validateRoster(roster,data);
+  const simulatedData=structuredClone(data);
+  simulatedData.absences.push({...change,id:change.id||'impact-preview'});
+  const simulatedRoster=structuredClone(roster);
+  simulatedRoster.assignments=simulatedRoster.assignments.filter(a=>!(a.employeeId===change.employeeId&&a.date===change.date));
+  const after=validateRoster(simulatedRoster,simulatedData);
+  const beforeKeys=new Set(before.issues.map(i=>`${i.code}|${i.date}|${i.bundleId||''}|${i.processId||''}`));
+  const newIssues=after.issues.filter(i=>!beforeKeys.has(`${i.code}|${i.date}|${i.bundleId||''}|${i.processId||''}`));
+  const affectedAssignments=roster.assignments.filter(a=>a.employeeId===change.employeeId&&a.date===change.date);
+  const affectedBundles=[...new Set(affectedAssignments.map(a=>a.bundleId))];
+  const replacements=affectedBundles.map(bundleId=>({bundleId,recommendations:recommendReplacements({roster:simulatedRoster,data:simulatedData,date:change.date,employeeId:change.employeeId,bundleId})}));
+  return {employee,change,before:{hardCount:before.hardCount,valid:before.valid},after:{hardCount:after.hardCount,valid:after.valid},newIssues,affectedAssignments,replacements,simulatedRoster,simulatedData};
+}
+
+/** Workload distribution report for the selected monthly roster. */
+export function calculateFairnessMetrics(roster,data){
+  const employees=data.employees.filter(e=>e.isRostered);
+  const loads=employees.map(employee=>({employeeId:employee.id,name:employee.name,assignments:roster.assignments.filter(a=>a.employeeId===employee.id).length}));
+  const values=loads.map(x=>x.assignments),average=values.length?values.reduce((sum,n)=>sum+n,0)/values.length:0;
+  const variance=values.length?values.reduce((sum,n)=>sum+(n-average)**2,0)/values.length:0;
+  const sorted=[...values].sort((a,b)=>a-b);
+  return {loads:loads.sort((a,b)=>b.assignments-a.assignments||a.name.localeCompare(b.name)),average:Number(average.toFixed(2)),minimum:sorted[0]??0,maximum:sorted.at(-1)??0,range:(sorted.at(-1)??0)-(sorted[0]??0),standardDeviation:Number(Math.sqrt(variance).toFixed(2))};
+}
+
+/** Apply a recommended replacement to a draft and independently revalidate it. */
+export function replaceAssignment(roster,{date,employeeId,bundleId,replacingEmployeeId,data}){
+  if(roster.status==='PUBLISHED')throw new Error('Published rosters are immutable.');
+  const next=structuredClone(roster);
+  if(replacingEmployeeId)next.assignments=next.assignments.filter(a=>!(a.date===date&&a.employeeId===replacingEmployeeId&&a.bundleId===bundleId));
+  const replaced=applyAssignmentEdit(next,{date,employeeId,bundleId,data});
+  replaced.assignments=replaced.assignments.map(a=>a.date===date&&a.employeeId===employeeId&&a.bundleId===bundleId?{...a,source:'REPLACEMENT'}:a);
+  replaced.validation=validateRoster(replaced,data);replaced.issues=replaced.validation.issues;replaced.demandRows=replaced.validation.demandRows;
+  return replaced;
+}
+
+
+const STRATEGIES = Object.freeze([
+  {id:'BALANCED_SLA',label:'Balanced SLA',description:'Prioritizes primary eligibility, then balances monthly workload and pod affinity.'},
+  {id:'PREFERENCE_FIRST',label:'Eligibility preference first',description:'Prioritizes configured employee brand/bundle preferences when present, then eligibility tier and workload.'},
+  {id:'FAIRNESS_FIRST',label:'Fairness first',description:'Balances assignment counts first while preserving all hard eligibility and availability constraints.'},
+  {id:'LOWEST_RISK',label:'Lowest operational risk',description:'Prefers primary resources and same-pod coverage before workload balancing.'}
+]);
+
+function planMetrics(roster,data){
+  const demand=roster.demandRows.reduce((n,row)=>n+row.demand,0);
+  const covered=roster.demandRows.reduce((n,row)=>n+Math.min(row.assigned,row.demand),0);
+  const loads=data.employees.filter(e=>e.isRostered).map(e=>roster.assignments.filter(a=>a.employeeId===e.id).length);
+  const mean=loads.length?loads.reduce((a,b)=>a+b,0)/loads.length:0;
+  const standardDeviation=loads.length?Math.sqrt(loads.reduce((n,x)=>n+(x-mean)**2,0)/loads.length):0;
+  const employeeById=new Map(data.employees.map(e=>[e.id,e]));
+  const brandById=new Map(data.brands.map(b=>[b.id,b]));
+  const crossPod=roster.assignments.filter(a=>employeeById.get(a.employeeId)?.podId!==brandById.get(a.brandId)?.podId).length;
+  const relief=roster.assignments.filter(a=>a.processIds.some(pid=>data.eligibility.find(x=>x.employeeId===a.employeeId&&x.bundleId===a.bundleId&&x.processId===pid)?.tier==='RELIEF')).length;
+  const gaps=roster.demandRows.reduce((n,row)=>n+Math.max(0,row.demand-row.assigned),0);
+  return {coverageRate:demand?covered/demand:1,requiredSlots:demand,coveredSlots:covered,unfilledSlots:gaps,hardIssues:roster.validation?.hardCount??0,workloadStdDev:Number(standardDeviation.toFixed(3)),crossPodAssignments:crossPod,reliefAssignments:relief,assignmentCount:roster.assignments.length};
+}
+
+function strategyScore(strategy,metrics){
+  // Lexicographic priorities are represented with safely separated weights.
+  // Any hard issue dominates every soft objective.
+  const coveragePenalty=(1-metrics.coverageRate)*1e9+metrics.hardIssues*1e8;
+  if(strategy==='FAIRNESS_FIRST')return coveragePenalty+metrics.workloadStdDev*1e5+metrics.reliefAssignments*100+metrics.crossPodAssignments;
+  if(strategy==='LOWEST_RISK')return coveragePenalty+metrics.reliefAssignments*1e5+metrics.crossPodAssignments*1e3+metrics.workloadStdDev*10;
+  if(strategy==='PREFERENCE_FIRST')return coveragePenalty+metrics.workloadStdDev*1e3+metrics.reliefAssignments*100+metrics.crossPodAssignments;
+  return coveragePenalty+metrics.reliefAssignments*1e4+metrics.workloadStdDev*1e3+metrics.crossPodAssignments*10;
+}
+
+/**
+ * Generate and compare deterministic candidate plans. This is a heuristic
+ * comparison, not a proof of global optimality. All candidates are independently
+ * validated and hard constraints dominate soft scoring.
+ */
+export function compareRosterPlans({month,data,overrides=[]}){
+  const plans=STRATEGIES.map(strategy=>{
+    const roster=generateRoster({month,data,overrides,strategy:strategy.id});
+    const metrics=planMetrics(roster,data);
+    return {...strategy,roster,metrics,score:strategyScore(strategy.id,metrics)};
+  }).sort((a,b)=>a.score-b.score||a.id.localeCompare(b.id));
+  return {plans,bestPlanId:plans[0]?.id??null,method:'Deterministic multi-strategy heuristic; hard constraints are validated independently.',optimality:'NOT_PROVEN'};
+}
+
+/** Convert raw validation findings into operationally understandable risk levels. */
+export function classifyRosterRisks(roster){
+  const risks=[];
+  for(const row of roster.demandRows||[]){
+    const gap=Math.max(0,row.demand-row.assigned);
+    if(!gap)continue;
+    const ratio=row.demand?row.assigned/row.demand:1;
+    const level=ratio===0?'P1':ratio<0.5?'P2':'P3';
+    risks.push({level,code:'STAFFING_GAP',date:row.date,brandId:row.brandId,bundleId:row.bundleId,processIds:row.processIds,required:row.demand,assigned:row.assigned,gap,message:ratio===0?'No eligible staff assigned to an operating requirement.':`${gap} staffing slot(s) remain uncovered.`});
+  }
+  const rank={P1:0,P2:1,P3:2};
+  return risks.sort((a,b)=>rank[a.level]-rank[b.level]||a.date.localeCompare(b.date)||a.brandId.localeCompare(b.brandId));
+}
+
+export function getSchedulingStrategies(){return STRATEGIES.map(({id,label,description})=>({id,label,description}));}

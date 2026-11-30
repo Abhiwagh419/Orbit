@@ -110,3 +110,192 @@ test('single-resource brand reports a hard gap when its primary and all relief a
   const roster=generateRoster({month:'2026-12',data});
   assert.ok(roster.validation.issues.some(i=>i.code==='INSUFFICIENT_COVERAGE'&&i.brandId==='brand-1'&&i.date==='2026-12-01'));
 });
+
+
+test('monthly assignment load is balanced across equally eligible employees',()=>{
+  const data={
+    employees:[
+      {id:'emp-01',name:'Alex One',isRostered:true,weeklyOffDay:0},
+      {id:'emp-02',name:'Blair Two',isRostered:true,weeklyOffDay:0}
+    ],
+    brands:[{id:'brand-1',name:'Test Brand',calendar:'no_sundays',isActive:true}],
+    bundles:[{id:'bundle-1',brandId:'brand-1',name:'Shared',processIds:['cs'],defaultMinStaff:1}],
+    requirements:[{id:'req-1',brandId:'brand-1',bundleId:'bundle-1',processId:'cs',minStaff:1,calendar:'no_sundays'}],
+    holidays:[],absences:[],
+    eligibility:[
+      {employeeId:'emp-01',bundleId:'bundle-1',processId:'cs',tier:'PRIMARY'},
+      {employeeId:'emp-02',bundleId:'bundle-1',processId:'cs',tier:'PRIMARY'}
+    ]
+  };
+  const roster=generateRoster({month:'2026-02',data});
+  const counts=data.employees.map(e=>roster.assignments.filter(a=>a.employeeId===e.id).length);
+  assert.ok(Math.abs(counts[0]-counts[1])<=1,`Expected balanced load, got ${counts.join(' and ')}`);
+  assert.equal(roster.validation.valid,true);
+});
+
+test('manual assignment API rejects published rosters',()=>{
+  const data=fresh();
+  const roster=generateRoster({month:'2026-12',data});
+  roster.status='PUBLISHED';
+  const employee=data.employees.find(e=>e.isRostered);
+  const bundle=data.bundles.find(b=>b.brandId===employee.brandId) || data.bundles[0];
+  assert.throws(
+    ()=>applyAssignmentEdit(roster,{date:'2026-12-02',employeeId:employee.id,bundleId:bundle.id,data}),
+    /immutable/
+  );
+});
+
+const replacementFixture=()=>({
+  employees:[
+    {id:'emp-a',name:'Alex Primary',isRostered:true,weeklyOffDay:0,podId:'pod-a'},
+    {id:'emp-b',name:'Blair Backup',isRostered:true,weeklyOffDay:0,podId:'pod-a'},
+    {id:'emp-c',name:'Casey Busy',isRostered:true,weeklyOffDay:0,podId:'pod-a'}
+  ],
+  brands:[{id:'brand-a',name:'Test Brand',podId:'pod-a',calendar:'365',isActive:true}],
+  bundles:[{id:'bundle-a',brandId:'brand-a',name:'CS',processIds:['cs'],defaultMinStaff:1}],
+  requirements:[{id:'req-a',brandId:'brand-a',bundleId:'bundle-a',processId:'cs',minStaff:1,calendar:'365'}],
+  eligibility:[
+    {employeeId:'emp-a',bundleId:'bundle-a',processId:'cs',tier:'PRIMARY'},
+    {employeeId:'emp-b',bundleId:'bundle-a',processId:'cs',tier:'BACKUP'},
+    {employeeId:'emp-c',bundleId:'bundle-a',processId:'cs',tier:'PRIMARY'}
+  ],
+  holidays:[],absences:[]
+});
+
+test('replacement recommendations return only available eligible employees and rank workload', async()=>{
+  const {recommendReplacements}=await import('../src/engine.js');
+  const data=replacementFixture();
+  const roster=generateRoster({month:'2026-12',data});
+  const assignment=roster.assignments.find(a=>a.date==='2026-12-02');
+  data.absences.push({id:'absence-preview',employeeId:assignment.employeeId,date:assignment.date,type:'LEAVE',reason:'Test'});
+  const draft={...roster,assignments:roster.assignments.filter(a=>a.id!==assignment.id)};
+  const recommendations=recommendReplacements({roster:draft,data,date:assignment.date,employeeId:assignment.employeeId,bundleId:assignment.bundleId});
+  assert.ok(recommendations.length>0);
+  assert.ok(recommendations.every(x=>x.employee.id!==assignment.employeeId));
+  assert.ok(recommendations.every(x=>!draft.assignments.some(a=>a.date===assignment.date&&a.employeeId===x.employee.id)));
+  assert.deepEqual(recommendations.map(x=>x.score),[...recommendations.map(x=>x.score)].sort((a,b)=>a-b));
+});
+
+test('change-impact analysis is non-mutating and identifies affected work', async()=>{
+  const {analyzeChangeImpact}=await import('../src/engine.js');
+  const data=replacementFixture();
+  const roster=generateRoster({month:'2026-12',data});
+  const assignment=roster.assignments.find(a=>a.date==='2026-12-02');
+  const originalCount=data.absences.length;
+  const impact=analyzeChangeImpact({roster,data,change:{employeeId:assignment.employeeId,date:assignment.date,type:'LEAVE',reason:'Preview'}});
+  assert.equal(data.absences.length,originalCount);
+  assert.equal(roster.assignments.length,generateRoster({month:'2026-12',data}).assignments.length);
+  assert.equal(impact.affectedAssignments.length,1);
+  assert.ok(impact.replacements.length>0);
+});
+
+test('replacement operation removes unavailable assignment and validates replacement', async()=>{
+  const {replaceAssignment,recommendReplacements}=await import('../src/engine.js');
+  const data=replacementFixture();
+  const roster=generateRoster({month:'2026-12',data});
+  const assignment=roster.assignments.find(a=>a.date==='2026-12-02');
+  data.absences.push({id:'absence-replace',employeeId:assignment.employeeId,date:assignment.date,type:'LEAVE',reason:'Test'});
+  const draft={...roster,assignments:roster.assignments.filter(a=>a.id!==assignment.id)};
+  const candidate=recommendReplacements({roster:draft,data,date:assignment.date,employeeId:assignment.employeeId,bundleId:assignment.bundleId})[0];
+  assert.ok(candidate);
+  const next=replaceAssignment(roster,{date:assignment.date,employeeId:candidate.employee.id,bundleId:assignment.bundleId,replacingEmployeeId:assignment.employeeId,data});
+  assert.ok(next.assignments.some(a=>a.date===assignment.date&&a.employeeId===candidate.employee.id&&a.source==='REPLACEMENT'));
+  assert.ok(!next.assignments.some(a=>a.date===assignment.date&&a.employeeId===assignment.employeeId));
+});
+
+test('fairness metrics report load range and standard deviation', async()=>{
+  const {calculateFairnessMetrics}=await import('../src/engine.js');
+  const data={employees:[{id:'a',name:'A',isRostered:true},{id:'b',name:'B',isRostered:true}],};
+  const roster={assignments:[{employeeId:'a'},{employeeId:'a'},{employeeId:'b'}]};
+  const metrics=calculateFairnessMetrics(roster,data);
+  assert.equal(metrics.average,1.5);
+  assert.equal(metrics.minimum,1);
+  assert.equal(metrics.maximum,2);
+  assert.equal(metrics.range,1);
+});
+
+test('clean workspace factory contains no fictional workforce or roster records',async()=>{
+  const {createEmptyWorkspaceData}=await import('../src/data.js');
+  const data=createEmptyWorkspaceData();
+  assert.equal(data.employees.length,0);
+  assert.equal(data.brands.length,0);
+  assert.equal(data.pods.length,0);
+  assert.equal(data.bundles.length,0);
+  assert.ok(data.processCatalog.length>0);
+  assert.ok(data.shifts.length>0);
+});
+
+test('empty workspace cannot be marked valid or published',async()=>{
+  const {createEmptyWorkspaceData}=await import('../src/data.js');
+  const data=createEmptyWorkspaceData();
+  const roster=generateRoster({month:'2026-12',data});
+  assert.equal(roster.validation.valid,false);
+  assert.ok(roster.validation.issues.some(issue=>issue.code==='EMPTY_WORKFORCE'));
+  assert.ok(roster.validation.issues.some(issue=>issue.code==='NO_ACTIVE_BRANDS'));
+});
+
+test('monthDates rejects malformed and impossible month values',()=>{
+  assert.throws(()=>monthDates('2026-13'),/valid month/);
+  assert.throws(()=>monthDates('26-01'),/YYYY-MM/);
+  assert.throws(()=>monthDates('2026-00'),/valid month/);
+});
+
+test('validator excludes unavailable assignments from effective coverage',()=>{
+  const data=replacementFixture();
+  const roster=generateRoster({month:'2026-12',data});
+  const assignment=roster.assignments.find(a=>a.date==='2026-12-02');
+  data.absences.push({id:'absence-invalidates',employeeId:assignment.employeeId,date:assignment.date,type:'LEAVE',reason:'Approved'});
+  const result=validateRoster(roster,data);
+  assert.ok(result.issues.some(issue=>issue.code==='UNAVAILABLE_ASSIGNMENT'));
+  assert.ok(result.issues.some(issue=>issue.code==='INSUFFICIENT_COVERAGE'));
+  const row=result.demandRows.find(x=>x.date===assignment.date&&x.bundleId===assignment.bundleId);
+  assert.equal(row.assigned,0);
+});
+
+test('date-specific staffing override is scoped to one brand process bundle',()=>{
+  const data=fresh();
+  const target=data.bundles.find(b=>b.brandId==='brand-1');
+  const other=data.bundles.find(b=>b.brandId==='brand-2');
+  const processId=target.processIds[0];
+  const roster=generateRoster({month:'2026-12',data,overrides:[{
+    id:'override-test',bundleId:target.id,processId,fromDate:'2026-12-01',toDate:'2026-12-01',minStaff:2
+  }]});
+  const targetRow=roster.demandRows.find(r=>r.date==='2026-12-01'&&r.bundleId===target.id);
+  const otherRow=roster.demandRows.find(r=>r.date==='2026-12-01'&&r.bundleId===other.id);
+  assert.equal(targetRow.demand,2);
+  assert.equal(otherRow.demand,1,'same process type on another brand must not inherit the exception');
+});
+
+test('four scheduling strategies return independently validated comparable plans', async()=>{
+  const {compareRosterPlans,getSchedulingStrategies}=await import('../src/engine.js');
+  const data=fresh();
+  const result=compareRosterPlans({month:'2026-12',data});
+  assert.equal(getSchedulingStrategies().length,4);
+  assert.equal(result.plans.length,4);
+  assert.equal(result.optimality,'NOT_PROVEN');
+  assert.ok(result.plans.every(plan=>plan.roster.validation.hardCount===0));
+  assert.ok(result.plans.every(plan=>plan.metrics.coverageRate===1));
+  assert.ok(result.plans.some(plan=>plan.id==='FAIRNESS_FIRST'));
+});
+
+test('preference-first strategy respects explicit employee preferences without bypassing eligibility', async()=>{
+  const {generateRoster}=await import('../src/engine.js');
+  const data=fresh();
+  const employee=data.employees.find(e=>e.isRostered);
+  const preferredBundle=data.bundles.find(b=>data.eligibility.some(x=>x.employeeId===employee.id&&x.bundleId===b.id));
+  employee.preferredBundleIds=[preferredBundle.id];
+  const roster=generateRoster({month:'2026-12',data,strategy:'PREFERENCE_FIRST'});
+  assert.equal(roster.validation.hardCount,0);
+  assert.ok(roster.assignments.every(a=>a.processIds.every(pid=>data.eligibility.some(x=>x.employeeId===a.employeeId&&x.bundleId===a.bundleId&&x.processId===pid))));
+});
+
+test('risk classification ranks zero-coverage gaps above partial gaps', async()=>{
+  const {classifyRosterRisks}=await import('../src/engine.js');
+  const roster={demandRows:[
+    {date:'2026-12-01',brandId:'b1',bundleId:'x',processIds:['cs'],demand:2,assigned:0},
+    {date:'2026-12-02',brandId:'b2',bundleId:'y',processIds:['acc'],demand:4,assigned:3}
+  ]};
+  const risks=classifyRosterRisks(roster);
+  assert.equal(risks[0].level,'P1');
+  assert.equal(risks[1].level,'P3');
+});

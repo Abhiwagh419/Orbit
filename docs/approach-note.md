@@ -20,10 +20,10 @@ The generator reports uncovered demand. It does not claim a proof of global infe
 
 ## Human control
 
-The manager maintains eligibility, calendar rules, staffing requirements and approved absences. The engine generates a draft and the independent validator blocks publication when hard findings remain. Human review remains necessary for bundle compatibility and staffing-policy decisions.
+The manager maintains eligibility, calendar rules, baseline staffing requirements, date-specific process exceptions and approved absences. The engine generates a draft and the independent validator blocks publication when hard findings remain. Human review remains necessary for bundle compatibility and staffing-policy decisions.
 
 ## Delivery status
 
-Implemented: browser application, deterministic generator, independent validator, roster and coverage views, manual assignment changes, master-data configuration, Supabase email/password authentication, Manager-role authorization, persisted sessions, manager-RLS-protected JSONB workspace snapshot, CSV export and automated engine tests.
+Implemented: browser application, deterministic generator, independent validator, roster and coverage views, manual assignment changes, master-data configuration, Supabase email/password authentication, Manager-role authorization, persisted sessions, manager-RLS-protected JSONB workspace snapshot with revision-checked RPC writes, date-specific process demand overrides, CSV export and automated tests.
 
-Not implemented: normalized writes to every relational domain table, server-side scheduling and atomic publication, multi-user conflict resolution, pod-scoped permissions, tamper-proof database audit history, global weekly-off optimization, and verified public deployment. The workspace snapshot migration must be applied and live authentication/persistence must be tested in the submitter's Supabase project.
+Not implemented: normalized writes to every relational domain table, server-side scheduling and atomic publication, automatic merge of concurrent edits, normalized entity persistence, server-side scheduling/atomic publication, pod-scoped permissions, tamper-proof database audit history, global weekly-off optimization, and verified public deployment. The workspace snapshot migration must be applied and live authentication/persistence must be tested in the submitter's Supabase project.

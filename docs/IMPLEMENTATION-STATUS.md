@@ -4,31 +4,49 @@ Last updated: 30 November 2026.
 
 | Capability | Status | Evidence / qualification |
 |---|---|---|
-| Monthly deterministic roster generation | Implemented | `src/engine.js`; automated tests |
-| Independent demand/assignment validator | Implemented | Recomputes demand from configuration; automated tests |
-| Calendar, leave, weekly-off and comp-off handling | Implemented with stated assumptions | Fixed weekday off; comp-off is a dated absence |
+| Monthly deterministic roster generation | Implemented | Daily augmenting-path matching; monthly assignment-load balancing among equally eligible employees |
+| Independent demand/assignment validator | Implemented | Recomputes demand from configuration; rejects empty workspaces and checks assignment constraints |
+| Calendar, leave, weekly-off and comp-off handling | Implemented with stated assumptions | Fixed weekday off; comp-off is a dated absence; per-date process operating/minimum-staff overrides are supported |
 | Single and multi-resource bundle staffing | Implemented with business assumption | Bundle membership must represent concurrently shareable work |
-| Manual assignment add/remove | Implemented | Draft-only; triggers validation |
-| Employee, brand, pod and process configuration | Implemented | Browser domain model |
-| Eligibility and requirement configuration | Implemented | Browser domain model |
+| Manual assignment add/remove | Implemented | Draft-only; triggers independent validation |
+| Replacement candidate recommendations | Implemented | Hard feasibility filters first; ranking considers eligibility tier, monthly load and pod affinity |
+| Change-impact preview | Implemented | Simulates an absence without mutating live state and identifies affected assignments, new findings and candidate replacements |
+| Apply replacement to a draft | Implemented | Removes unavailable assignment, adds feasible replacement and revalidates the complete draft |
+| Monthly workload fairness metrics | Implemented | Average, minimum, maximum, range and standard deviation; diagnostic, not a hard scheduling rule |
+| Multi-strategy plan comparison | Implemented as heuristic variants | Four deterministic candidate plans are independently validated and compared by coverage, workload dispersion, cross-pod and relief use; not globally optimal and not four independent solvers |
+| Operational risk classification | Implemented | Uncovered slots are ranked P1 (zero coverage), P2 (under 50% coverage), P3 (50%+ coverage); thresholds are configurable business policy, not a formal SLA |
+| Employee, brand, pod, process and eligibility configuration | Implemented | Browser domain model persisted through workspace snapshot |
+| Explicit assessment demo loading | Implemented | New workspaces start empty; Manager can load or clear the fictional assessment dataset |
+| Date-specific process demand exceptions | Implemented | One-date exception is scoped to a brand process bundle and can force open/closed or override minimum staffing |
 | CSV export | Implemented | Browser download |
-| Supabase email/password authentication | Implemented in frontend | Manager-only role check against `public.profiles`; requires configured project |
+| Supabase email/password authentication | Implemented in frontend | Manager-role check against `public.profiles`; requires configured project |
 | Session persistence | Implemented | Supabase Auth persisted session |
-| Cloud workspace persistence | Implemented, migration required | Manager-only RLS JSONB snapshot in `workspace_state`; not normalized entity persistence |
-| Local browser cache | Implemented | `localStorage` cache; cloud is loaded on authenticated startup |
-| Supabase relational starter schema | Prepared | `supabase/schema.sql`; base schema was not independently inspected on user's live project |
-| Server-side scheduling / atomic publish | Not implemented | Generation and validation remain browser-side |
-| Normalized persistence to operational tables | Not implemented | Current integration persists full workspace snapshot as JSONB |
-| Multi-tenant / pod-scoped access | Not implemented | Single-workspace manager-only application |
-| Public deployment and GitHub repository | Not completed | Requires user's accounts and deployment verification |
+| Cloud workspace persistence | Implemented, migrations required | Manager-only RLS JSONB snapshot in `workspace_state`; revision-checked security-definer RPC rejects stale concurrent writes; direct client DML is revoked; not normalized entity persistence |
+| Local browser cache | Implemented | Cache; authenticated startup hydrates from cloud |
+| Server-side scheduling / atomic publish | Not implemented | Generation and validation remain browser-side; publication is not a trusted server transaction |
+| Normalized persistence to operational tables | Not implemented | Current integration persists one workspace snapshot as JSONB |
+| Multi-tenant / pod-scoped access | Not implemented | Single shared workspace; Manager-only access |
+| Tamper-proof audit history | Not implemented | Activity history is part of the editable JSONB snapshot |
+| Global month-wide optimization | Not implemented | Deterministic daily matching; does not prove global optimality or infeasibility |
+| Automatic weekly-off optimization | Not implemented | Weekly-off weekdays remain configured by Manager; fairness report measures assignments only |
+| Public deployment and GitHub repository | Requires user action | Must be completed and verified using the user's accounts |
 
 ## Checks performed for this package
 
-- `npm test`: 11 tests passed.
+- `npm test`: 30 tests passed (scheduling, validation, change impact, replacement selection/application, fairness metrics, clean workspace, date validation, date-specific override scoping and persistence security contract).
 - `node --check src/app.js`: passed.
+- Four-strategy comparison, strategy constraint preservation, and risk classification tests: passed.
 - `node --check src/engine.js`: passed.
 - `node --check src/supabase.js`: passed.
+- `node --check src/data.js`: passed.
+- `node --check server.mjs`: passed.
+- `node --check src/engine.js`: passed.
+- `node --check src/supabase.js`: passed.
+- `node --check src/data.js`: passed.
+- `npm ci` timed out in the isolated build environment; the production build must be verified using the user's installed dependencies before deployment.
 
-A production build could not be run in this environment because package installation timed out and Vite was not present in the local `node_modules`. Run `npm ci` and `npm run build` in the user's development environment before deployment.
+The user reports that Manager login and basic manual persistence tests work in their configured Supabase project. Those live operations were not repeated during this code package build. Multi-browser concurrency, non-Manager RLS denial, and public deployment still require verification.
 
-A live Supabase login, RLS test, multi-browser persistence test, and public deployment test have not been completed. Do not state otherwise in the submission.
+## Roster interface update
+
+The roster page now opens in a weekly-first schedule view to avoid compressing an entire month into narrow day columns. A calendar-aligned monthly coverage overview and employee assignment detail panel are available as complementary views. Existing filters, editing, validation, publishing, and export actions are retained. See `docs/ROSTER-UI-REDESIGN.md`.
