@@ -3,8 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Convert the module URL to a native filesystem path. URL.pathname is not
-// Windows-safe because it can produce paths such as /C:/... .
+// Get the folder where this file is saved.
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)));
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -18,7 +17,17 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? '/', 'http://localhost');
     let pathname = decodeURIComponent(url.pathname);
+    if (pathname.split('/').some(part => part.startsWith('.'))) {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('Not found');
+      return;
+    }
     if (pathname === '/') pathname = '/index.html';
+    if (pathname !== '/index.html' && !pathname.startsWith('/src/')) {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('Not found');
+      return;
+    }
 
     const file = resolve(root, `.${pathname}`);
     if (file !== root && !file.startsWith(root + sep)) {

@@ -1,50 +1,52 @@
-# Orbit final engineering verification record
+# Orbit engineering verification
 
-## Scope reviewed
+## What was checked
 
-This record describes the source package as delivered. It is not a claim that the configured Supabase project or public deployment has been penetration-tested.
+This note records checks run on the source package. It does not mean the live Supabase project or public deployment has been tested.
 
-## Local checks performed in the package environment
+- `npm test`: 57 tests passed.
+- `node --check`: passed for the application, test and server JavaScript files.
+- `node tests/benchmark.mjs`: generated and validated schedules for 28-, 30- and 31-day months using 33 employees and 20 brands.
+- The SQL migrations were reviewed and covered by static contract tests. They were not run against the live Supabase project.
+- The static server returned the app files successfully and blocked hidden files and project configuration paths.
 
-- `npm test`: 37 tests passed, including four validator regression tests for incomplete bundles, inactive brands, non-rostered employees and duplicate process identifiers, plus a publish-persistence failure-path contract test.
-- `node --check src/app.js`: passed.
-- `node --check src/engine.js`: passed.
-- `node --check src/data.js`: passed.
-- SQL migration source reviewed for revision-checked writes and Manager authorization.
+## Scheduling checks
 
-## Build limitation
+- The generator uses month-wide min-cost maximum-flow.
+- Each employee can receive only one full-shift assignment per day.
+- Eligibility, weekly offs, employment dates and absences are checked before assignment.
+- The validator recalculates demand from the current settings.
+- Invalid assignments do not count toward coverage.
+- Repeated runs with the same inputs produce the same assignments.
+- If there are not enough eligible employees, the roster reports coverage gaps.
 
-`npm ci --ignore-scripts --no-audit --no-fund` did not complete before the execution timeout in the isolated environment. Consequently, `npm run build` was not run successfully here. The release must not be described as build-verified until the submitter runs `npm ci` and `npm run build` successfully on a machine with package registry access.
+## Database and access checks
 
-## Verified implementation properties
+- Workspace saves use a revision-checked database function.
+- Publishing uses a separate Manager-only database function. It checks key assignment conflicts, updates the workspace revision and writes an audit event in one transaction.
+- Normal saves cannot edit the same published roster in place.
+- Migration 006 adds pod-scoped policies to the normalized tables.
+- The current app still uses the Manager-only JSONB workspace. Pod Lead and Viewer login remain disabled until the app switches to pod-scoped relational data.
+- The publication function does not yet recalculate every calendar and coverage rule in PostgreSQL. The browser validator still handles those checks.
 
-- The generator uses daily maximum matching to avoid assigning one employee to multiple full-shift slots on the same date.
-- Hard eligibility and availability constraints are applied before strategy ranking.
-- Generated plans are independently checked by `validateRoster`.
-- The validator recomputes demand from configuration instead of trusting cached generator demand rows.
-- Unavailable or otherwise invalid assignments do not count toward effective coverage.
-- Strategy outputs are deterministic for identical configuration and inputs in the added regression test.
-- Revision-checked workspace writes reject stale revisions instead of silently overwriting newer cloud snapshots.
-- The publish workflow now waits for the cloud save to succeed; if persistence fails, it restores the local draft rather than reporting a successful publication.
+## Build and live testing
 
-## Known limitations that remain
+A clean dependency install did not finish in this environment. The available `node_modules` folder was incomplete, so `npm run build` failed because Vite was not available. Do not describe this package as production-build verified yet.
 
-1. Scheduling and validation run in the browser, not a trusted server-side service.
-2. Operational entities are persisted as one Manager-protected JSONB snapshot; the normalized relational tables are not the live source of truth.
-3. Publishing is currently a client-side workflow, not an atomic server-side transaction.
-4. The application is a single shared Manager workspace; pod-lead authentication, sign-off and pod-scoped authorization are not implemented.
-5. Audit history is stored inside the workspace snapshot and is not tamper-evident or append-only at the database layer.
-6. Concurrent edits are rejected on stale revision; there is no automatic merge or conflict-resolution UI.
-7. The four scheduling strategies are deterministic scoring variants of the same matching engine. They do not prove global monthly optimality or mathematical infeasibility.
-8. Live RLS denial, concurrent-session behaviour, browser visual QA and public deployment require verification against the user's configured Supabase and hosting accounts.
+The following checks still need to be run with the actual Supabase project and hosting account:
 
-## Release gate
+1. Apply any missing migrations in a test Supabase project.
+2. Test Manager, Pod Lead and Viewer policies with separate accounts.
+3. Test stale saves and publication from two browser sessions.
+4. Verify that a published roster cannot be edited in place.
+5. Run `npm ci`, `npm test` and `npm run build` on a machine with package registry access.
+6. Deploy and test login, refresh, saving, publishing and the demo-data loader on the public URL.
 
-Do not call the release production-ready until all of the following have been completed in the target environment:
+## Current limits
 
-- `npm ci`, `npm test`, and `npm run build` succeed.
-- Manager and non-Manager authorization tests pass against Supabase.
-- Two-browser stale-revision conflict behaviour is verified.
-- Published roster immutability is verified.
-- A production deployment is tested for login, refresh persistence, clean workspace and opt-in demo loading.
-
+1. The app still stores its active workspace in one JSONB snapshot.
+2. The normalized tables are not yet the app's live data source.
+3. Scheduling and complete coverage validation still run in the browser.
+4. Weekly offs are configured by weekday; the app does not optimize weekly-off placement.
+5. Concurrent edits are rejected when the revision is stale. There is no automatic merge.
+6. Pod Lead and Viewer database policies exist for normalized data, but their UI workflows are not enabled.

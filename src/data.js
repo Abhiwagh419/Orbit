@@ -26,14 +26,14 @@ const employees = firstNames.map((first,i)=>({
   podId:`pod-${(i%3)+1}`,isRostered:true,shiftId:'shift-general',weeklyOffDay:(i*3+1)%7,joinedOn:'2025-01-01',exitedOn:null
 }));
 const bundles=[]; const eligibility=[];
-// Sixteen single-resource brands: all active processes are one compatible work bundle.
+// These brands use one bundle for all active processes.
 for(let i=0;i<16;i++){
   const id=`bundle-${i+1}`; const processIds=processMix[i];
   bundles.push({id,brandId:`brand-${i+1}`,name:'Core operations',processIds,defaultMinStaff:1,sharedStaffing:true});
   const primary=`emp-${String(i+1).padStart(2,'0')}`;
   for(const processId of processIds) eligibility.push({employeeId:primary,bundleId:id,processId,tier:'PRIMARY'});
 }
-// Four multi-resource brands: two staff share CS, while a third owns the second process.
+// These brands use a shared team and a separate team for the other process.
 for(let j=0;j<4;j++){
   const brandIndex=16+j, base=17+j*3;
   const procs=processMix[brandIndex];
@@ -44,7 +44,7 @@ for(let j=0;j<4;j++){
   for(const n of [base,base+1]) for(const pid of bundles.find(b=>b.id===sharedBundle).processIds) eligibility.push({employeeId:`emp-${String(n).padStart(2,'0')}`,bundleId:sharedBundle,processId:pid,tier:'PRIMARY'});
   eligibility.push({employeeId:`emp-${String(base+2).padStart(2,'0')}`,bundleId:dedicatedBundle,processId:dedicatedProcess,tier:'PRIMARY'});
 }
-// Five cross-trained relief employees provide resilience for primary-resource brands.
+// Add relief employees who can cover more than one brand.
 const reliefIds=['emp-29','emp-30','emp-31','emp-32','emp-33'];
 for(const employeeId of reliefIds){
   for(const bundle of bundles){
@@ -74,7 +74,7 @@ export const seedData = {
   weeklyOffHistory:[]
 };
 
-/** A genuinely clean workspace: reusable process/shift catalogues, no fictional records. */
+// Start with empty records but keep the process and shift lists.
 export function createEmptyWorkspaceData(){
   return {pods:[],podLeads:[],processCatalog:structuredClone(seedData.processCatalog),brands:[],employees:[],bundles:[],eligibility:[],requirements:[],holidays:[],shifts:structuredClone(seedData.shifts),absences:[],versions:[],weeklyOffHistory:[]};
 }

@@ -2,7 +2,7 @@
 
 A browser-based monthly workforce roster planner created for the Datastraw Technologies Full Stack AI Developer Intern assessment.
 
-> **Delivery status:** Orbit includes Supabase email/password authentication, Manager-role authorization, persisted sessions, and revision-checked cloud snapshot persistence. Apply migrations `001_workspace_state.sql`, `002_manager_policy_hardening.sql`, `003_workspace_concurrency.sql`, `004_normalized_operational_foundation.sql`, `005_server_side_publication.sql`, and `006_role_scope_and_audit_governance.sql` after the base schema. The app still stores its active workspace as a JSONB snapshot; migration 004 establishes normalized tables but does not yet switch the repository. Phase 2 adds a manager-only database publication RPC with independent assignment-conflict checks, optimistic revision control, an atomic audit event, and published-roster immutability. Full server-side recomputation of calendar demand/coverage, normalized repository cutover, activation of Pod Lead/Viewer UI workflows, and live database verification remain outstanding.
+> **Delivery status:** Orbit includes Supabase email/password authentication, Manager-role authorization, persisted sessions, and revision-checked cloud snapshot persistence. After `supabase/schema.sql`, apply migrations 001 through 006 in order on a new Supabase project. The app still stores its active workspace as a JSONB snapshot; migration 004 establishes normalized tables but does not yet switch the repository. Phase 2 adds a manager-only database publication RPC with independent assignment-conflict checks, optimistic revision control, an atomic audit event, and published-roster immutability. Full server-side recomputation of calendar demand/coverage, normalized repository cutover, activation of Pod Lead/Viewer UI workflows, and live database verification remain outstanding.
 
 ## Run locally
 
@@ -47,7 +47,7 @@ npm test
 - Browser `localStorage` is retained as a cache, not the source of truth after cloud hydration.
 - The JSONB snapshot remains the active compatibility bridge for the existing string-ID scheduling model. Phase 1 adds normalized relational tables, stable source-key columns, bundle/process relationships, process-date overrides, assignment/process relationships, manager-only RLS, and integrity guards. The browser app has not yet cut over to those tables. This migration is a safe schema foundation, not a claim that normalized persistence is already live.
 
-See `docs/SUPABASE-SETUP.md` for setup and security limitations. Apply migrations `001_workspace_state.sql` through `005_server_side_publication.sql` in order. Migrations 004 and 005 are additive; the browser app still uses the JSONB snapshot while the normalized repository cutover and rollback path are developed and tested.
+See `docs/SUPABASE-SETUP.md` for setup and security limitations. Apply migrations 001 through 006 in order on a new Supabase project. Migrations 004, 005 and 006 are additive; the browser app still uses the JSONB snapshot while the normalized repository cutover and rollback path are developed and tested.
 
 ## Scheduling design
 
@@ -85,18 +85,18 @@ See `docs/SUPABASE-SETUP.md` for setup and security limitations. Apply migration
 
 1. Scheduling and validation execute in the browser; the month-wide solver is not yet a trusted server-side scheduling service. Phase 2 provides a trusted publication boundary, but full server-side recomputation of every demand rule remains outstanding.
 2. Cloud persistence uses one Manager-protected JSONB workspace snapshot. Domain entities are not yet normalized into the relational starter tables.
-3. The activity history and published snapshots live inside that editable workspace snapshot; they are not tamper-proof audit records.
-4. The application currently supports a single Manager workspace. Pod-lead/viewer workflows and pod-scoped access are not implemented.
+3. The older activity history remains inside the workspace snapshot. Database audit events for publication and the normalized audit function are append-only.
+4. The browser app currently supports only the Manager role. Migration 006 adds pod-scoped rules for normalized tables, but Pod Lead and Viewer screens stay disabled until the repository cutover.
 5. Weekly offs are fixed per employee; the generator balances monthly assignment counts among equally eligible employees but does not optimize weekly-off placement. The fairness panel is diagnostic and does not override availability or eligibility constraints.
 6. The four plan strategies are separate month-wide min-cost maximum-flow solves with different explicit policy weights. Each is optimal for its encoded linear cost model; the UI's recommendation among the four is a policy-weighted comparison, not proof of a universally best business roster. Unfilled demand means no additional slot can be matched under the current hard constraints and configured eligibility/availability model. Replacement recommendations still rank feasible same-day candidates rather than re-solving the whole month.
 7. All sample employees use one General shift (10:00–19:00 IST); shift compatibility is not yet configurable.
 8. Comp-off is represented as an unavailable date; accrual and balance accounting are not implemented.
 9. Bundle compatibility is a Manager-configured business assumption. Incorrectly grouping independently staffed processes can understate demand.
-10. Revision-checked writes reject stale multi-browser saves, but the conflict path, live RLS denial for non-Managers, and production deployment still require verification against the configured Supabase project. Conflicts require a reload and manual reapplication; there is no automatic merge.
+10. Revision-checked writes reject stale multi-browser saves. The conflict path, live RLS rules and production deployment still need testing against the configured Supabase project. Conflicts require a reload and manual reapplication; there is no automatic merge.
 
 ## Verification status
 
-See [`docs/IMPLEMENTATION-STATUS.md`](docs/IMPLEMENTATION-STATUS.md) for the exact implemented/unverified breakdown and checks performed.
+Run `npm test` for the automated checks and `node tests/benchmark.mjs` for the sample month benchmark. See [`docs/IMPLEMENTATION-STATUS.md`](docs/IMPLEMENTATION-STATUS.md) for what has and has not been verified.
 
 ## Supabase backend
 

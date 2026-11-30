@@ -1,13 +1,11 @@
--- Orbit Phase 1: normalized operational data foundation.
--- Apply AFTER migrations 001, 002 and 003.
--- This is additive: it does not delete or rewrite the existing workspace_state JSONB row.
--- The browser application continues to use the snapshot until the separately tested
--- repository cutover is complete.
+-- Add the tables needed for the normalized data model.
+-- Run after migrations 001, 002 and 003.
+-- This does not change or delete the current workspace snapshot.
+-- The app will keep using the snapshot until the repository is changed and tested.
 
 begin;
 
--- Stable application identifiers allow a lossless mapping from Orbit's current
--- string IDs (emp-01, brand-1, bundle-1, etc.) to database-generated UUIDs.
+-- Keep the current app IDs so records can be mapped to database IDs.
 alter table public.pods add column if not exists source_key text;
 alter table public.employees add column if not exists source_key text;
 alter table public.brands add column if not exists source_key text;
@@ -20,12 +18,12 @@ create unique index if not exists brands_source_key_uq on public.brands(source_k
 create unique index if not exists processes_source_key_uq on public.processes(source_key) where source_key is not null;
 create unique index if not exists absences_source_key_uq on public.absences(source_key) where source_key is not null;
 
--- Preserve the application calendar vocabulary and make brand-level defaults explicit.
+-- Store the calendar setting used by each brand.
 alter table public.brands
   add column if not exists calendar_mode text not null default '365'
   check (calendar_mode in ('365','no_sundays','no_public_holidays','no_sundays_holidays'));
 
--- A bundle represents work that one person can perform concurrently during one shift.
+-- A bundle groups processes that one person can handle in the same shift.
 create table if not exists public.work_bundles (
   id uuid primary key default gen_random_uuid(),
   source_key text not null unique,
@@ -44,7 +42,7 @@ create table if not exists public.bundle_processes (
   unique (process_id)
 );
 
--- Keep process-level staffing requirements distinct from the bundle's staffing model.
+-- Keep process staffing settings separate from bundle settings.
 create table if not exists public.bundle_eligibility (
   bundle_id uuid not null references public.work_bundles(id) on delete cascade,
   employee_id uuid not null references public.employees(id) on delete cascade,
@@ -66,8 +64,7 @@ create table if not exists public.process_date_overrides (
   unique (process_id, override_date)
 );
 
--- An assignment is one employee on one bundle for one full shift. Its bundle's
--- process membership is represented by assignment_processes, not duplicated rows.
+-- One assignment covers one employee and one bundle for a full shift.
 alter table public.roster_assignments
   add column if not exists bundle_id uuid references public.work_bundles(id),
   add column if not exists source_key text;
@@ -94,7 +91,7 @@ create index if not exists roster_assignments_employee_date_idx
 create index if not exists absences_employee_date_idx
   on public.absences(employee_id, absence_date);
 
--- Record one-time/controlled data migration progress without storing source payloads.
+-- Keep track of data migration runs.
 create table if not exists public.data_migration_runs (
   id uuid primary key default gen_random_uuid(),
   migration_key text not null unique,
@@ -105,8 +102,7 @@ create table if not exists public.data_migration_runs (
   completed_at timestamptz
 );
 
--- Operational tables remain Manager-only until pod-scoped policies are introduced
--- and independently tested in Phase 3.
+-- Keep these tables Manager-only until pod access is tested.
 alter table public.work_bundles enable row level security;
 alter table public.bundle_processes enable row level security;
 alter table public.bundle_eligibility enable row level security;
@@ -137,7 +133,7 @@ grant select, insert, update, delete on public.work_bundles, public.bundle_proce
   public.bundle_eligibility, public.process_date_overrides, public.assignment_processes, public.data_migration_runs
   to authenticated;
 
--- Prevent a bundle from containing work owned by another brand.
+-- A bundle can only contain processes from its own brand.
 create or replace function public.guard_bundle_process_brand()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_bundle_brand uuid; v_process_brand uuid;
@@ -154,7 +150,7 @@ drop trigger if exists bundle_process_brand_guard on public.bundle_processes;
 create trigger bundle_process_brand_guard before insert or update on public.bundle_processes
 for each row execute function public.guard_bundle_process_brand();
 
--- Prevent assignment_processes from claiming a process outside its assigned bundle.
+-- Check that assigned processes belong to the selected bundle.
 create or replace function public.guard_assignment_process_bundle()
 returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_bundle uuid;
@@ -173,7 +169,7 @@ drop trigger if exists assignment_process_bundle_guard on public.assignment_proc
 create trigger assignment_process_bundle_guard before insert or update on public.assignment_processes
 for each row execute function public.guard_assignment_process_bundle();
 
--- Audit events are append-only: clients cannot rewrite or erase recorded events.
+-- Do not allow existing audit records to be changed or deleted.
 create or replace function public.reject_audit_event_mutation()
 returns trigger language plpgsql as $$
 begin

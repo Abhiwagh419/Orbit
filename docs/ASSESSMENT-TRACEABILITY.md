@@ -9,7 +9,7 @@ This matrix maps the supplied assessment PDF to the current implementation. It d
 | Multiple processes per brand | CS, ACC, NDR, retention and backend operations catalogue | Implemented |
 | Multiple employees on one process and separate processes | Four multi-resource brands include shared and separate bundles | Implemented |
 | Employees across multiple brands/processes | Cross-trained relief eligibility is represented explicitly | Implemented |
-| Pod leads | Each demo pod has a named pod lead | Data model/demo only; separate pod-lead login and permissions are not implemented |
+| Pod leads | Each demo pod has a named lead; migration 006 adds pod-scoped RLS foundations | Separate pod-lead login is not enabled in the browser app because the app still uses one Manager-only JSONB workspace |
 | Different brand/process operating calendars | Per-process calendar values support 365, no Sundays, no public holidays, and no Sundays/public holidays | Implemented |
 | Date-specific minimum staffing | Coverage view supports a one-date process exception for operating status and/or minimum staff | Implemented in this package; exception is scoped to its bundle/process |
 | Weekly offs, leave, comp-off and availability | Employee weekday off plus dated LEAVE, UNAVAILABLE and COMP_OFF records | Implemented; weekly off is fixed by weekday, not automatically optimized |
@@ -22,7 +22,7 @@ This matrix maps the supplied assessment PDF to the current implementation. It d
 | Demonstrate impact of a change | Non-mutating absence impact preview and ranked feasible replacement suggestions | Implemented; replacements are same-day and Manager-selected |
 | Backup resource recommendations | Feasibility filters and ranking by eligibility tier, workload and pod affinity | Implemented |
 | Fair distribution of weekly offs | Per-employee weekly-off configuration and monthly assignment fairness diagnostics | Partially implemented; no automatic weekly-off optimization |
-| Alternative roster comparison | No parallel plan generation/comparison UI | Not implemented |
+| Alternative roster comparison | Four scheduling strategies can generate and compare candidate plans | Implemented; each strategy is optimal only for its encoded cost model |
 | Pod-lead approval workflow | No pod-lead role workflow | Not implemented |
 | Notifications | No notification service | Not implemented |
 | CSV export | Browser CSV export | Implemented; Excel/Sheets export not implemented |
@@ -33,6 +33,6 @@ This matrix maps the supplied assessment PDF to the current implementation. It d
 
 ## Important architecture boundary
 
-The current application is a single shared Manager workspace. Supabase Auth verifies the Manager profile; the workspace snapshot is persisted as JSONB. Migration 003 introduces revision-checked RPC writes so stale browser sessions cannot silently overwrite newer snapshots. Scheduling and validation still run in the browser. There is no automatic merge for concurrent edits, no normalized operational-table persistence, no server-side atomic publish transaction, and no tamper-proof audit log.
+The current application is a single shared Manager workspace. Supabase Auth verifies the Manager profile; the workspace snapshot is persisted as JSONB. Migration 003 introduces revision-checked RPC writes so stale browser sessions cannot silently overwrite newer snapshots. Scheduling and validation still run in the browser. There is no automatic merge for concurrent edits or normalized operational-table persistence. A Manager-only database publication RPC checks key assignment conflicts and records an append-only publication event, but full calendar-demand validation remains in the browser.
 
 This is a deliberate, disclosed assessment implementation—not a claim of a fully hardened multi-tenant workforce platform.

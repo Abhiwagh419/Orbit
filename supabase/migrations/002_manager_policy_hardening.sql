@@ -1,7 +1,5 @@
--- Orbit security hardening for the single-manager assessment workspace.
--- Apply after 001_workspace_state.sql. Operational tables are not currently used by
--- the browser app, but their starter policies must not expose workforce data to any
--- authenticated non-manager account.
+-- Restrict workspace access to Manager accounts.
+-- Run after migration 001. The app does not use the other tables yet, but keep them Manager-only.
 
 drop policy if exists pods_read on public.pods;
 create policy pods_read on public.pods for select to authenticated using (public.is_manager());

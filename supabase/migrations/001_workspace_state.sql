@@ -1,8 +1,7 @@
--- Orbit cloud workspace persistence.
--- Run this AFTER the existing supabase/schema.sql in the Orbit Supabase project.
--- The application stores its validated workspace snapshot as JSONB so the existing
--- deterministic scheduling engine can be persisted without lossy ID remapping.
--- Access is restricted to authenticated MANAGER profiles by RLS.
+-- Save the Orbit workspace in Supabase.
+-- Run this after schema.sql.
+-- The app currently saves the workspace as JSONB. This keeps its existing IDs unchanged.
+-- Only signed-in Managers can access this workspace.
 
 create table if not exists public.workspace_state (
   id text primary key check (id = 'primary-workspace'),

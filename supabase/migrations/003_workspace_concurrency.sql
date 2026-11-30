@@ -1,6 +1,6 @@
--- Optimistic concurrency control for the single Orbit workspace.
--- Apply after migrations 001_workspace_state.sql and 002_manager_policy_hardening.sql.
--- The browser cannot overwrite a newer snapshot from another tab/session.
+-- Stop an old browser session from overwriting newer workspace data.
+-- Run after migrations 001 and 002.
+-- Each save must include the latest workspace revision.
 
 alter table public.workspace_state
   add column if not exists revision bigint not null default 1;
@@ -54,7 +54,7 @@ begin
 end;
 $$;
 
--- Clients must use the RPC; direct table writes would bypass the revision check.
+-- Use the function for saves so the revision check is not skipped.
 revoke insert, update, delete on public.workspace_state from authenticated;
 grant select on public.workspace_state to authenticated;
 

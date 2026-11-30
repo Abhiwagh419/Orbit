@@ -430,7 +430,7 @@ test('generator remains deterministic across repeated runs for identical schedul
 test('generated roster invariants hold over multiple workforce and absence perturbations',()=>{
   for(let scenario=0;scenario<12;scenario++){
     const data=fresh();
-    // Vary weekly-off patterns and add deterministic, date-scoped absences.
+    // Change weekly offs and add a few absences for each test run.
     data.employees.forEach((employee,index)=>{
       employee.weeklyOffDay=(index+scenario)%7;
       if((index+scenario)%9===0)data.absences.push({

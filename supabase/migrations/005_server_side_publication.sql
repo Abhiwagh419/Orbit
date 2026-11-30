@@ -1,6 +1,6 @@
--- Orbit Phase 2: trusted publication boundary.
--- Apply after 001-004. The workspace remains snapshot-backed during the repository cutover.
--- Publication checks are performed in PostgreSQL and committed with the revision update + audit event.
+-- Check a roster in the database before publishing it.
+-- Run after migrations 001 to 004. The app still uses the workspace snapshot.
+-- Save the published roster and its audit event in the same transaction.
 
 begin;
 
@@ -114,7 +114,7 @@ begin
     raise exception 'EMPTY_WORKFORCE_OR_BRAND_CATALOG';
   end if;
 
-  -- Independent database-side hard checks for every assignment.
+  -- Check each assignment before publishing.
   for v_assignment in select value from jsonb_array_elements(v_roster->'assignments') loop
     begin
       v_date := (v_assignment->>'date')::date;
@@ -169,7 +169,7 @@ begin
     end if;
   end loop;
 
-  -- A person can only hold one full-shift bundle on a date.
+  -- A person can only have one full-shift assignment per day.
   if exists (
     select 1
     from jsonb_array_elements(v_roster->'assignments') as assignment(value)
@@ -177,7 +177,7 @@ begin
     having count(*)>1
   ) then raise exception 'DOUBLE_BOOKING'; end if;
 
-  -- Serialize the publication against every other workspace writer.
+  -- Lock the current revision so another save cannot publish over it.
   select payload into v_current from public.workspace_state
    where id='primary-workspace' and revision=p_expected_revision for update;
   if not found then raise exception 'WORKSPACE_VERSION_CONFLICT'; end if;

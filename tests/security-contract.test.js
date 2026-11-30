@@ -93,6 +93,7 @@ test('frontend uses the dedicated publication RPC instead of generic snapshot sa
 });
 
 const governanceMigration = await readFile(new URL('../supabase/migrations/006_role_scope_and_audit_governance.sql', import.meta.url), 'utf8');
+const workspaceMigration = await readFile(new URL('../supabase/migrations/001_workspace_state.sql', import.meta.url), 'utf8');
 
 test('role governance defines explicit Manager, Pod Lead, and Viewer pod scope', () => {
   assert.match(governanceMigration, /create or replace function public\.current_pod_id\(\)/i);
@@ -104,8 +105,9 @@ test('role governance defines explicit Manager, Pod Lead, and Viewer pod scope',
 });
 
 test('pod roles cannot read the global snapshot or mutate normalized master data', () => {
-  assert.match(governanceMigration, /snapshot boundary: only Managers can read\/write/i);
-  assert.match(governanceMigration, /save_workspace_state and publish_workspace_state continue to enforce MANAGER_ROLE_REQUIRED/i);
+  assert.match(workspaceMigration, /create policy workspace_state_manager_select[\s\S]*?using \(public\.is_manager\(\)\)/i);
+  assert.match(workspaceMigration, /create policy workspace_state_manager_update[\s\S]*?using \(public\.is_manager\(\)\)/i);
+  assert.doesNotMatch(governanceMigration, /create policy .* on public\.workspace_state/i);
   assert.match(governanceMigration, /create policy work_bundles_manager_write on public\.work_bundles for all/i);
   assert.match(governanceMigration, /create policy bundle_eligibility_manager_write on public\.bundle_eligibility for all/i);
 });

@@ -1,5 +1,5 @@
--- Orbit / Datastraw Smart Roster - Supabase PostgreSQL starter schema
--- Apply in a NEW Supabase project using the SQL Editor. Review before production use.
+-- Main database tables for Orbit.
+-- Run this first when setting up a new Supabase project.
 create extension if not exists pgcrypto;
 
 create type public.app_role as enum ('MANAGER','POD_LEAD','VIEWER');
@@ -101,7 +101,7 @@ alter table public.roster_assignments enable row level security;
 alter table public.roster_validation_runs enable row level security;
 alter table public.audit_events enable row level security;
 
--- Authenticated users can read the operational directory. Only managers can mutate master data.
+-- Signed-in users can view the directory. Only Managers can change its main records.
 create policy profiles_read on public.profiles for select to authenticated using (id=auth.uid() or public.is_manager());
 create policy profiles_manager_write on public.profiles for all to authenticated using(public.is_manager()) with check(public.is_manager());
 create policy pods_read on public.pods for select to authenticated using(true);
@@ -127,8 +127,7 @@ create policy validation_manager_write on public.roster_validation_runs for all 
 create policy audit_read on public.audit_events for select to authenticated using(public.is_manager() or actor_id=auth.uid());
 create policy audit_insert on public.audit_events for insert to authenticated with check(actor_id=auth.uid());
 
--- Prevent direct edits to published roster rows. Application should validate in a server-side
--- transaction/RPC before status changes; RLS alone is not a substitute for that workflow.
+-- Keep published roster rows from being edited directly.
 create or replace function public.guard_published_roster_child() returns trigger
 language plpgsql security definer set search_path=public,pg_temp as $$
 declare v_status public.roster_status; v_roster uuid;
@@ -141,9 +140,9 @@ end $$;
 create trigger roster_assignments_immutable before insert or update or delete on public.roster_assignments
 for each row execute function public.guard_published_roster_child();
 
--- IMPORTANT: bootstrap the first MANAGER profile manually after creating the auth user.
--- Example (replace UUID): insert into public.profiles(id,full_name,role) values ('AUTH-USER-UUID','Operations Manager','MANAGER');
--- Never expose a service_role key in browser code.
+-- Add the first Manager profile after creating the Auth user.
+-- Replace the example ID with the Auth user's ID before running this insert.
+-- Do not put the service role key in frontend code.
 
 create or replace function public.guard_roster_lifecycle() returns trigger
 language plpgsql security definer set search_path=public,pg_temp as $$

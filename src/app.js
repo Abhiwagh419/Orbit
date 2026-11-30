@@ -60,8 +60,7 @@ async function signIn(event){
   }finally{setAuthBusy(false);}
 }
 async function signOut(){
-  // Flush the debounced workspace write before ending the session so a quick
-  // sign-out cannot discard the latest local edit.
+  // Save pending changes before signing out.
   if(cloudSaveTimer){clearTimeout(cloudSaveTimer);cloudSaveTimer=null;}
   try{await persistWorkspaceState();}
   catch(error){showToast(`Sign out paused because changes could not be saved: ${error.message}`);return;}
@@ -157,8 +156,7 @@ async function loadWorkspaceState(){
     state=remote;
     cloudRevision=Number(data.revision)||1;
   }else{
-    // Never seed a newly created cloud workspace from an arbitrary browser cache.
-    // This avoids importing stale or another user's local sample data.
+    // Start with a clean workspace instead of copying old browser data.
     state=blankWorkspace();
     const {data:revision,error:seedError}=await supabase.rpc('save_workspace_state',{
       p_payload:state,p_expected_revision:0
@@ -282,8 +280,7 @@ async function publish(){
   audit('Roster published',`Published ${r.month} with ${r.assignments.length} assignments`);
   r.publishedAt=new Date().toISOString();
   r.snapshot=clone({data:state.data,roster:r});
-  // Persist locally immediately, but use the dedicated database publication RPC
-  // rather than the ordinary snapshot-save path for the status transition.
+  // Use the publish function when changing a roster to published.
   localStorage.setItem(storeKey,JSON.stringify(state));
   if(authenticatedUser&&cloudHydrated){
     if(cloudSaveTimer){clearTimeout(cloudSaveTimer);cloudSaveTimer=null;}

@@ -54,12 +54,7 @@ function addFlowEdge(graph,from,to,capacity,cost){
   graph[from].push(forward);graph[to].push(reverse);return forward;
 }
 
-/**
- * Month-wide min-cost maximum-flow assignment.
- * Flow maximizes filled staffing slots first. Among maximum-coverage plans,
- * it minimizes eligibility/pod/preference penalties and convex monthly load.
- * Employee-day capacity enforces one full-shift assignment per person per day.
- */
+// Find the best set of assignments for the whole month.
 function optimizeMonthAssignments(slots,employees,data,strategy){
   if(!slots.length||!employees.length)return {matches:[],flow:0,cost:0};
   const candidatesByDay=new Map();
@@ -99,9 +94,7 @@ function optimizeMonthAssignments(slots,employees,data,strategy){
     for(let unit=0;unit<maxLoad;unit++)addFlowEdge(graph,unitNode(eIndex,unit),sink,1,unit*250);
   });
 
-  // Successive shortest augmenting paths with Johnson potentials and a binary
-  // heap. All initial forward costs are non-negative; potentials keep reverse
-  // residual edges non-negative after each augmentation.
+  // Use shortest paths to add assignments while keeping the costs valid.
   const potential=Array(nodeCount).fill(0);let flow=0,totalCost=0;
   const push=(heap,item)=>{heap.push(item);let i=heap.length-1;while(i>0){const parent=(i-1)>>1;if(heap[parent][0]<=item[0])break;heap[i]=heap[parent];i=parent;}heap[i]=item;};
   const pop=heap=>{const root=heap[0],last=heap.pop();if(heap.length){let i=0;while(true){let child=i*2+1;if(child>=heap.length)break;if(child+1<heap.length&&heap[child+1][0]<heap[child][0])child++;if(heap[child][0]>=last[0])break;heap[i]=heap[child];i=child;}heap[i]=last;}return root;};
@@ -156,7 +149,7 @@ export function validateRoster(roster,data){
   if(!data.employees.some(employee=>employee.isRostered))issues.push({severity:'HARD',code:'EMPTY_WORKFORCE',message:'Add at least one rostered employee before validating or publishing.'});
   if(!data.brands.some(brand=>brand.isActive))issues.push({severity:'HARD',code:'NO_ACTIVE_BRANDS',message:'Add or activate at least one brand before validating or publishing.'});
   const assignedByDay=new Set(),coverage=new Map(),expectedDemandRows=[];
-  // Recompute operating demand from configuration; do not trust the generator's cached demand rows.
+  // Work out the required staff again from the current settings.
   for(const date of monthDates(roster.month))for(const bundle of bundles.values()){
     const brand=brands.get(bundle.brandId);if(!brand||!brand.isActive)continue;
     const {activeProcesses,demand}=getDemand(bundle,brand,date,data,overrideMap);
@@ -188,8 +181,7 @@ export function validateRoster(roster,data){
         issues.push({severity:'HARD',code:'INCOMPLETE_BUNDLE_ASSIGNMENT',date:a.date,employeeId:a.employeeId,bundleId:a.bundleId,message:`A bundle assignment must cover every active process in that bundle.`});assignmentValid=false;
       }
     }
-    // Invalid assignments must not count toward service coverage. This is critical
-    // for change-impact previews and replacement recommendations after an absence.
+    // Invalid assignments should not be counted as available staff.
     if(assignmentValid)for(const p of a.processIds){const k=`${a.date}|${a.bundleId}|${p}`;coverage.set(k,(coverage.get(k)||0)+1);}
   }
   for(const row of expectedDemandRows){
@@ -239,10 +231,7 @@ export function removeAssignment(roster,assignmentId,data){
   return next;
 }
 
-/**
- * Rank eligible same-day replacement candidates for an uncovered bundle slot.
- * Hard constraints are filtered first; scoring only orders feasible candidates.
- */
+// Find available employees who can replace someone on the same day.
 export function recommendReplacements({roster,data,date,employeeId=null,bundleId,limit=5}){
   if(!roster||!data||!date||!bundleId)throw new Error('Roster, data, date and bundle are required.');
   const bundle=data.bundles.find(item=>item.id===bundleId);
@@ -266,7 +255,7 @@ export function recommendReplacements({roster,data,date,employeeId=null,bundleId
   }).sort((a,b)=>a.score-b.score||a.employee.name.localeCompare(b.employee.name)).slice(0,Math.max(1,Math.min(20,limit)));
 }
 
-/** Compare a proposed absence with the current roster without mutating either input. */
+// Check what would change if an employee became unavailable.
 export function analyzeChangeImpact({roster,data,change}){
   if(!roster||!data||!change?.employeeId||!change?.date||!change?.type)throw new Error('A roster, data and complete absence change are required.');
   if(roster.status==='PUBLISHED')throw new Error('Published rosters are immutable. Generate a draft before simulating changes.');
@@ -287,7 +276,7 @@ export function analyzeChangeImpact({roster,data,change}){
   return {employee,change,before:{hardCount:before.hardCount,valid:before.valid},after:{hardCount:after.hardCount,valid:after.valid},newIssues,affectedAssignments,replacements,simulatedRoster,simulatedData};
 }
 
-/** Workload distribution report for the selected monthly roster. */
+// Calculate how assignments are spread across employees.
 export function calculateFairnessMetrics(roster,data){
   const employees=data.employees.filter(e=>e.isRostered);
   const loads=employees.map(employee=>({employeeId:employee.id,name:employee.name,assignments:roster.assignments.filter(a=>a.employeeId===employee.id).length}));
@@ -297,7 +286,7 @@ export function calculateFairnessMetrics(roster,data){
   return {loads:loads.sort((a,b)=>b.assignments-a.assignments||a.name.localeCompare(b.name)),average:Number(average.toFixed(2)),minimum:sorted[0]??0,maximum:sorted.at(-1)??0,range:(sorted.at(-1)??0)-(sorted[0]??0),standardDeviation:Number(Math.sqrt(variance).toFixed(2))};
 }
 
-/** Apply a recommended replacement to a draft and independently revalidate it. */
+// Replace an employee in a draft and check the roster again.
 export function replaceAssignment(roster,{date,employeeId,bundleId,replacingEmployeeId,data}){
   if(roster.status==='PUBLISHED')throw new Error('Published rosters are immutable.');
   const next=structuredClone(roster);
@@ -331,8 +320,7 @@ function planMetrics(roster,data){
 }
 
 function strategyScore(strategy,metrics){
-  // Lexicographic priorities are represented with safely separated weights.
-  // Any hard issue dominates every soft objective.
+  // Hard issues get a higher priority than the other scoring factors.
   const coveragePenalty=(1-metrics.coverageRate)*1e9+metrics.hardIssues*1e8;
   if(strategy==='FAIRNESS_FIRST')return coveragePenalty+metrics.workloadStdDev*1e5+metrics.reliefAssignments*100+metrics.crossPodAssignments;
   if(strategy==='LOWEST_RISK')return coveragePenalty+metrics.reliefAssignments*1e5+metrics.crossPodAssignments*1e3+metrics.workloadStdDev*10;
@@ -340,11 +328,7 @@ function strategyScore(strategy,metrics){
   return coveragePenalty+metrics.reliefAssignments*1e4+metrics.workloadStdDev*1e3+metrics.crossPodAssignments*10;
 }
 
-/**
- * Generate and compare deterministic candidate plans. This is a heuristic
- * comparison, not a proof of global optimality. All candidates are independently
- * validated and hard constraints dominate soft scoring.
- */
+// Generate the available plans and compare their results.
 export function compareRosterPlans({month,data,overrides=[]}){
   const plans=STRATEGIES.map(strategy=>{
     const roster=generateRoster({month,data,overrides,strategy:strategy.id});
@@ -354,7 +338,7 @@ export function compareRosterPlans({month,data,overrides=[]}){
   return {plans,bestPlanId:plans[0]?.id??null,method:'Four deterministic month-wide min-cost maximum-flow solves with independently validated outputs; recommendation compares policy-weighted metrics.',optimality:'OPTIMAL_PER_ENCODED_COST_MODEL'};
 }
 
-/** Convert raw validation findings into operationally understandable risk levels. */
+// Group validation findings by their risk level.
 export function classifyRosterRisks(roster){
   const risks=[];
   for(const row of roster.demandRows||[]){

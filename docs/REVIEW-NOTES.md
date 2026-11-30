@@ -30,7 +30,7 @@ Reviewed source: the user's latest GitHub ZIP (`Orbit-main (1).zip`), with the p
 
 - Scheduling and validation remain browser-side; there is no trusted server-side generation, validation or atomic publication transaction.
 - Workspace persistence is one JSONB snapshot, not normalized entity persistence.
-- The application supports one Manager workspace; pod-lead roles and pod-scoped permissions are not implemented.
+- The browser app supports Managers only. Migration 006 adds pod-scoped policies for normalized tables, but Pod Lead and Viewer screens remain disabled until the repository cutover.
 - Activity history and published snapshots are inside the editable JSONB payload, not a tamper-proof audit log.
 - The daily matching strategy is deterministic and useful for this assessment scale but is not a global month-wide optimizer.
 - Weekly-off weekdays are manager-configured and are not automatically optimized.

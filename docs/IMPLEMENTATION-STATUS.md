@@ -84,3 +84,17 @@ The roster page now opens in a weekly-first schedule view to avoid compressing a
 - Added `tests/benchmark.mjs` for reproducible 33-employee / 20-brand month-scale timing across 28-, 30- and 31-day months.
 - Benchmark observation in this container: generation 555–663 ms; independent validation 7.1–8.0 ms. Treat as a baseline only; repeat on the target deployment runtime.
 - All 56 automated tests and all JavaScript syntax checks pass. Vite production build, live Supabase integration, browser-level E2E, and multi-session concurrency tests remain outstanding because dependencies and a live project session were unavailable in this environment.
+
+
+## Phase 6 — deployment preparation and source cleanup
+
+- Updated code comments to short explanations of the logic, using straightforward wording and removing long generated-sounding descriptions.
+- Added `.env.example` with placeholders for the Supabase URL and publishable key. No real credentials are included.
+- Added basic browser security headers for Vercel and Netlify.
+- Restricted the included static server so it does not serve hidden files, project configuration, SQL migrations or documentation.
+- Updated setup, assessment and engineering notes so they match the current implementation and remaining limits.
+- `npm test`: 57 tests passed.
+- `node --check`: passed for all 10 JavaScript files.
+- Static-server HTTP smoke test: app entry point and source files returned 200; `.env.example`, `package.json` and SQL schema paths returned 404.
+- `npm ci` did not finish before the environment timeout. The available dependency folder was incomplete, so `npm run build` could not run (`vite: not found`). A clean install and production build still need to be completed on the user's machine or a build runner with registry access.
+- Live Supabase migrations, role tests, two-session concurrency and public deployment were not run here.

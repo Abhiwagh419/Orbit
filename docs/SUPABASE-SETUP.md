@@ -77,3 +77,8 @@ After migrations 001–005, run `supabase/migrations/006_role_scope_and_audit_go
 Provision roles through `public.profiles` as a trusted Manager/admin operation. A Pod Lead profile must have its `pod_id` set to the pod it owns; a Viewer profile must have its `pod_id` set to the pod it may inspect. Do not grant these accounts access to the current browser app yet: the active `workspace_state` snapshot and current frontend remain Manager-only until the normalized repository cutover. Existing roster versions with `pod_id IS NULL` are intentionally Manager-only.
 
 Audit writes for Pod Leads must use `public.record_audit_event(action, entity_type, entity_id, details, pod_id)`; direct table inserts are revoked. Viewers cannot write audit events. Verify policies using separate Manager, Pod Lead, and Viewer test accounts in a non-production Supabase environment before rollout.
+
+
+## Before deployment
+
+Copy `.env.example` to `.env.local` and enter the Supabase project URL and publishable key. The publishable key is intended for browser use; never use a service-role or secret key in this file. Run `npm ci`, `npm test` and `npm run build` before deploying. Test role policies and publication with separate accounts in a test Supabase project first.
