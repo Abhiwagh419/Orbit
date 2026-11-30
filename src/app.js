@@ -1,17 +1,152 @@
 import { seedData } from './data.js';
 import { generateRoster, validateRoster, rosterSummary, applyAssignmentEdit, removeAssignment, monthDates } from './engine.js';
 import { supabase } from './supabase.js';
-import { testSupabaseConnection } from './supabase.js';
 
-console.info('Orbit Supabase client initialized:', !!supabase);
-testSupabaseConnection();
+const cloudStateId = 'primary-workspace';
+let authenticatedUser = null;
+let authenticatedProfile = null;
+let cloudSaveTimer = null;
+let cloudSaveInFlight = false;
+let cloudSaveQueued = false;
+let cloudHydrated = false;
+
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+function setAuthMessage(message,isError=true){
+  const el=$('#authMessage');if(!el)return;
+  el.textContent=message;el.hidden=!message;el.classList.toggle('error',isError);
+}
+function setAuthBusy(busy){
+  const button=$('#loginButton');if(button){button.disabled=busy;button.textContent=busy?'Signing in…':'Sign in';}
+}
+async function establishSession(session){
+  if(!session?.user) throw new Error('No active authentication session.');
+  authenticatedUser=session.user;
+  const {data:profile,error}=await supabase.from('profiles')
+    .select('id,full_name,role,pod_id')
+    .eq('id',session.user.id)
+    .maybeSingle();
+  if(error) throw error;
+  if(!profile) throw new Error('Your account has no Orbit profile. Ask the workspace administrator to provision your profile.');
+  if(profile.role!=='MANAGER') throw new Error('Access denied. This Orbit workspace currently requires the MANAGER role.');
+  authenticatedProfile=profile;
+  await loadWorkspaceState();
+  $('#authScreen').hidden=true;
+  $('.app-shell').hidden=false;
+  const displayName=profile.full_name||session.user.email||'Manager';
+  const avatar=initials(displayName);
+  $$('.profile b').forEach(el=>el.textContent=displayName);
+  $$('.avatar').forEach(el=>el.textContent=avatar);
+  $('#userEmail').textContent=session.user.email||'';
+  $('#syncStatus').textContent='Connected · cloud workspace';
+  $('#syncStatus').dataset.state='saved';
+  ensureRoster();save();render();
+}
+async function signIn(event){
+  event.preventDefault();setAuthMessage('');setAuthBusy(true);
+  const email=$('#loginEmail').value.trim();
+  const password=$('#loginPassword').value;
+  try{
+    const {data,error}=await supabase.auth.signInWithPassword({email,password});
+    if(error) throw error;
+    await establishSession(data.session);
+  }catch(error){
+    console.error('Orbit sign-in failed:',error);
+    await supabase.auth.signOut().catch(()=>{});
+    authenticatedUser=null;authenticatedProfile=null;cloudHydrated=false;
+    setAuthMessage(error.message||'Unable to sign in. Please try again.');
+  }finally{setAuthBusy(false);}
+}
+async function signOut(){
+  const {error}=await supabase.auth.signOut();
+  if(error){showToast(`Sign out failed: ${error.message}`);return;}
+  authenticatedUser=null;authenticatedProfile=null;cloudHydrated=false;
+  $('.app-shell').hidden=true;$('#authScreen').hidden=false;
+  $('#loginPassword').value='';setAuthMessage('You have been signed out.',false);
+}
+async function bootOrbit(){
+  $('#loginForm').addEventListener('submit',signIn);
+  $('#signOutButton').addEventListener('click',signOut);
+  try{
+    const {data,error}=await supabase.auth.getSession();
+    if(error) throw error;
+    if(data.session) await establishSession(data.session);
+  }catch(error){
+    console.error('Orbit session bootstrap failed:',error);
+    setAuthMessage(error.message||'Unable to restore your session.');
+    await supabase.auth.signOut().catch(()=>{});
+  }
+  supabase.auth.onAuthStateChange((event,session)=>{
+    if(event==='SIGNED_OUT'){
+      authenticatedUser=null;authenticatedProfile=null;cloudHydrated=false;
+      $('.app-shell').hidden=true;$('#authScreen').hidden=false;
+    }
+  });
+}
+
 const monthNow=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`};
 const clone=x=>structuredClone(x);
 const storeKey='orbit-smart-roster-v1';
 let state=loadState(), currentView='overview', filters={pod:'all',brand:'all',process:'all',employee:'all'};
 function loadState(){try{const raw=localStorage.getItem(storeKey);if(raw){const parsed=JSON.parse(raw);if(parsed.data&&parsed.month){parsed.versions ||= [];parsed.overrides ||= [];parsed.data.absences ||= [];parsed.data.requirements ||= [];parsed.auditLog ||= [];return parsed;}}}catch{}return {data:clone(seedData),month:monthNow(),roster:null,overrides:[],activeVersion:null,auditLog:[]};}
-function save(){localStorage.setItem(storeKey,JSON.stringify(state));}
+function save(){
+  localStorage.setItem(storeKey,JSON.stringify(state));
+  if (authenticatedUser && cloudHydrated) scheduleCloudSave();
+}
+function scheduleCloudSave(){
+  clearTimeout(cloudSaveTimer);
+  cloudSaveTimer=setTimeout(()=>persistWorkspaceState(),650);
+}
+async function persistWorkspaceState(){
+  if(!authenticatedUser || !cloudHydrated) return;
+  if(cloudSaveInFlight){cloudSaveQueued=true;return;}
+  cloudSaveInFlight=true;
+  try{
+    const {error}=await supabase.from('workspace_state').upsert({
+      id:cloudStateId,
+      payload:state,
+      updated_by:authenticatedUser.id,
+      updated_at:new Date().toISOString()
+    },{onConflict:'id'});
+    if(error) throw error;
+    const status=$('#syncStatus');
+    if(status){status.textContent='All changes saved';status.dataset.state='saved';}
+  }catch(error){
+    console.error('Workspace cloud save failed:',error);
+    const status=$('#syncStatus');
+    if(status){status.textContent='Cloud save failed';status.dataset.state='error';}
+    showToast(`Cloud save failed: ${error.message}`);
+  }finally{
+    cloudSaveInFlight=false;
+    if(cloudSaveQueued){cloudSaveQueued=false;persistWorkspaceState();}
+  }
+}
+async function loadWorkspaceState(){
+  const {data,error}=await supabase.from('workspace_state').select('payload').eq('id',cloudStateId).maybeSingle();
+  if(error) throw error;
+  if(data?.payload && typeof data.payload==='object'){
+    const remote=data.payload;
+    if(remote.data && remote.month){
+      remote.versions ||= [];
+      remote.overrides ||= [];
+      remote.data.absences ||= [];
+      remote.data.requirements ||= [];
+      remote.auditLog ||= [];
+      state=remote;
+    }
+  }else{
+    // First authenticated session: seed the workspace from the existing browser data.
+    // The initial state is uploaded once; subsequent sessions load the server copy.
+    state=loadState();
+    cloudHydrated=true;
+    const {error:seedError}=await supabase.from('workspace_state').upsert({
+      id:cloudStateId,payload:state,updated_by:authenticatedUser.id
+    },{onConflict:'id'});
+    if(seedError) throw seedError;
+  }
+  localStorage.setItem(storeKey,JSON.stringify(state));
+  cloudHydrated=true;
+}
+
 function audit(action,detail){state.auditLog ||= [];state.auditLog.unshift({id:`evt-${Date.now()}-${Math.random().toString(16).slice(2,7)}`,at:new Date().toISOString(),action,detail});state.auditLog=state.auditLog.slice(0,250);}
 function esc(v=''){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function initials(name){return name.split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase();}
@@ -126,4 +261,4 @@ $('#generateBtn').addEventListener('click',generate);
 $('#monthPicker').addEventListener('change',()=>{archivePublishedRoster();state.month=$('#monthPicker').value;state.roster=null;filters={pod:'all',brand:'all',process:'all',employee:'all'};ensureRoster();save();render();});
 $('#resetBtn').addEventListener('click',()=>{if(confirm('Reset all demo data and local changes?')){localStorage.removeItem(storeKey);state=loadState();ensureRoster();save();render();showToast('Demo data reset.');}});
 $$('.nav-item').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.view)));
-ensureRoster();save();render();
+bootOrbit();

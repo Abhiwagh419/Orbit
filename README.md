@@ -2,17 +2,18 @@
 
 A browser-based monthly workforce roster planner created for the Datastraw Technologies Full Stack AI Developer Intern assessment.
 
-> **Honest delivery status:** this is a functional assessment demo, not a production multi-user service. The scheduling engine and UI run locally in the browser; current persistence is `localStorage`. A Supabase PostgreSQL schema starter is provided in `supabase/schema.sql`, but it is not connected to the app and has not been run against a live Supabase project. Authentication, server-side authorization and shared persistence are therefore not implemented.
+> **Delivery status:** Orbit now includes Supabase email/password authentication, Manager-role authorization, persisted sessions, and cloud workspace snapshot persistence. Apply `supabase/migrations/001_workspace_state.sql` after the existing base schema. The scheduling engine and validation still run in the browser; cloud persistence currently stores a JSONB workspace snapshot rather than writing each domain entity to the normalized relational tables. This is a single-workspace assessment implementation, not a fully hardened multi-tenant production service.
 
 ## Run locally
 
-Requirements: Node.js 20 or newer. No third-party runtime dependencies are required.
+Requirements: Node.js 22.12 or newer. Configure `.env.local` using `.env.example`, then install dependencies and start Vite:
 
 ```bash
-npm start
+npm ci
+npm run dev
 ```
 
-Open http://localhost:4173. Run automated tests with:
+Sign in using the existing Supabase Manager account. Run automated tests with:
 
 ```bash
 npm test
@@ -31,7 +32,18 @@ npm test
 - Manual assignment add/remove with full revalidation.
 - Employee and brand editing; add employees, brands, pods and brand processes; configure process calendars and minimum staffing; add/remove eligibility allocations.
 - Record post-generation absence/unavailability and regenerate to evaluate replacement capacity.
-- Publication gate, read-only published snapshots in the current browser, local activity history and CSV export.
+- Publication gate, read-only published snapshots, workspace activity history and CSV export.
+- Manager-only Supabase sign-in and cloud persistence via the `workspace_state` JSONB snapshot.
+
+## Authentication and persistence
+
+- Supabase Auth handles email/password sign-in and persisted sessions.
+- The app reads the authenticated user's `public.profiles` record and denies access unless the role is `MANAGER`.
+- The complete workspace snapshot is saved to `public.workspace_state`; RLS restricts access to Manager profiles.
+- Browser `localStorage` is retained as a cache, not the source of truth after cloud hydration.
+- The JSONB snapshot is an intentional compatibility bridge for the existing string-ID scheduling model. It is not a substitute for normalized relational persistence, server-side validation, or atomic publication.
+
+See `docs/SUPABASE-SETUP.md` for setup and security limitations.
 
 ## Scheduling design
 

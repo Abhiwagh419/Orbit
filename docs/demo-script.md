@@ -1,7 +1,7 @@
 # 3–5 minute demo walkthrough
 
 ## 0:00–0:30 — Context
-- Open the app and point out the 33 rostered employees, 20 brands and 3 pods.
+- Sign in using the Manager account, then point out the 33 rostered employees, 20 brands and 3 pods.
 - Explain that 16 brands use a single-resource model and 4 use multi-resource staffing.
 - Mention that each process has its own calendar and minimum staffing rule.
 
@@ -15,7 +15,7 @@
 ## 1:30–2:30 — Workforce and configuration
 - Open Team & allocation. Show the employee directory and existing eligibility.
 - Demonstrate editing an employee weekly off, adding a sample employee, or creating a brand process.
-- Explain that new records are demo-local and that eligibility must be configured before a new resource can cover work.
+- Explain that workspace changes are persisted to the authenticated cloud workspace and that eligibility must be configured before a new resource can cover work.
 
 ## 2:30–3:15 — Multi-resource coverage
 - Open **Coverage**.
@@ -38,3 +38,9 @@
 ## 4:40–5:00 — Technical close
 - Explain the daily bipartite matching approach and independent demand recomputation in the validator.
 - Be transparent: this assessment MVP uses browser-local persistence. A secured shared PostgreSQL/Supabase backend and authentication are the next production step.
+
+## 4:00–5:00 — Persistence and controls
+- Refresh the page and show that the Manager session is restored.
+- Show the cloud-save status after a change.
+- Sign out and show that the workspace is no longer accessible until a Manager signs in again.
+- Be transparent that scheduling and validation execute in the browser and that the current persistence layer stores a JSONB workspace snapshot; do not claim server-side scheduling or normalized entity writes.

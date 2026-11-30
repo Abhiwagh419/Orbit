@@ -24,6 +24,6 @@ The manager maintains eligibility, calendar rules, staffing requirements and app
 
 ## Delivery status
 
-Implemented: browser demo, sample data, deterministic generator, independent validator, roster and coverage views, manual assignment changes, employee/brand/process/pod creation or editing where exposed, local activity history, CSV export and automated engine tests.
+Implemented: browser application, deterministic generator, independent validator, roster and coverage views, manual assignment changes, master-data configuration, Supabase email/password authentication, Manager-role authorization, persisted sessions, manager-RLS-protected JSONB workspace snapshot, CSV export and automated engine tests.
 
-Not implemented: connected Supabase persistence, authentication, server-side authorization, real multi-user concurrency, pod-scoped permissions, database-backed audit history, global weekly-off optimization, and production deployment. A Supabase schema starter and setup guide are included, but schema execution and integration must be performed and verified in the submitter's own project.
+Not implemented: normalized writes to every relational domain table, server-side scheduling and atomic publication, multi-user conflict resolution, pod-scoped permissions, tamper-proof database audit history, global weekly-off optimization, and verified public deployment. The workspace snapshot migration must be applied and live authentication/persistence must be tested in the submitter's Supabase project.
