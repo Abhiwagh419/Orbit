@@ -2,7 +2,7 @@
 
 A browser-based monthly workforce roster planner created for the Datastraw Technologies Full Stack AI Developer Intern assessment.
 
-> **Delivery status:** Orbit now includes Supabase email/password authentication, Manager-role authorization, persisted sessions, and cloud workspace snapshot persistence. Apply `supabase/migrations/001_workspace_state.sql`, `002_manager_policy_hardening.sql`, `003_workspace_concurrency.sql`, and (for the Phase 1 normalized schema foundation) `004_normalized_operational_foundation.sql` after the existing base schema. The scheduling engine and validation still run in the browser; cloud persistence currently stores a JSONB workspace snapshot rather than writing each domain entity to the normalized relational tables. This is a single-workspace assessment implementation, not a fully hardened multi-tenant production service.
+> **Delivery status:** Orbit includes Supabase email/password authentication, Manager-role authorization, persisted sessions, and revision-checked cloud snapshot persistence. Apply migrations `001_workspace_state.sql`, `002_manager_policy_hardening.sql`, `003_workspace_concurrency.sql`, `004_normalized_operational_foundation.sql`, and `005_server_side_publication.sql` after the base schema. The app still stores its active workspace as a JSONB snapshot; migration 004 establishes normalized tables but does not yet switch the repository. Phase 2 adds a manager-only database publication RPC with independent assignment-conflict checks, optimistic revision control, an atomic audit event, and published-roster immutability. Full server-side recomputation of calendar demand/coverage and live database verification remain outstanding.
 
 ## Run locally
 
@@ -47,7 +47,7 @@ npm test
 - Browser `localStorage` is retained as a cache, not the source of truth after cloud hydration.
 - The JSONB snapshot remains the active compatibility bridge for the existing string-ID scheduling model. Phase 1 adds normalized relational tables, stable source-key columns, bundle/process relationships, process-date overrides, assignment/process relationships, manager-only RLS, and integrity guards. The browser app has not yet cut over to those tables. This migration is a safe schema foundation, not a claim that normalized persistence is already live.
 
-See `docs/SUPABASE-SETUP.md` for setup and security limitations. Apply migrations `001_workspace_state.sql`, `002_manager_policy_hardening.sql`, `003_workspace_concurrency.sql`, and `004_normalized_operational_foundation.sql` in order. Migration 004 is additive and does not switch the browser app off the JSONB snapshot; that repository cutover is intentionally deferred until its import/export and rollback path is tested.
+See `docs/SUPABASE-SETUP.md` for setup and security limitations. Apply migrations `001_workspace_state.sql` through `005_server_side_publication.sql` in order. Migrations 004 and 005 are additive; the browser app still uses the JSONB snapshot while the normalized repository cutover and rollback path are developed and tested.
 
 ## Scheduling design
 

@@ -52,3 +52,13 @@ The user reports that Manager login and basic manual persistence tests work in t
 ## Roster interface update
 
 The roster page now opens in a weekly-first schedule view to avoid compressing an entire month into narrow day columns. A calendar-aligned monthly coverage overview and employee assignment detail panel are available as complementary views. Existing filters, editing, validation, publishing, and export actions are retained. See `docs/ROSTER-UI-REDESIGN.md`.
+
+
+## Phase 2 — trusted publication boundary (implemented in source; live DB verification pending)
+
+- Added migration 005 with a manager-only `publish_workspace_state` RPC.
+- Publication checks are executed in PostgreSQL, not only in the browser: roster/month structure, employee roster status and employment dates, weekly-off and absence conflicts, active brand/bundle consistency, process membership, employee eligibility, duplicate processes, and same-day double-booking.
+- The RPC uses the expected workspace revision, updates the JSONB snapshot, increments the revision, and appends `ROSTER_PUBLISHED` to `audit_events` within one database transaction.
+- Ordinary saves reject in-place mutation of the currently published roster.
+- The app now calls the dedicated publication RPC for the publish transition and restores the draft locally if the RPC rejects or conflicts.
+- Limitation: this is a trusted publication gate over the current JSONB workspace, not yet normalized-table persistence. Coverage sufficiency and calendar-derived demand are still checked by the existing engine before the RPC; server-side recomputation of all demand rules is not claimed. Migration execution against the live Supabase project and two-session concurrency tests remain pending.

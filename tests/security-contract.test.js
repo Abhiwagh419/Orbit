@@ -57,3 +57,37 @@ test('normalized foundation protects bundle and audit integrity', () => {
   assert.match(normalizedMigration, /AUDIT_EVENTS_ARE_APPEND_ONLY/);
   assert.match(normalizedMigration, /create trigger audit_events_immutable before update or delete/i);
 });
+
+const publicationMigration = await readFile(new URL('../supabase/migrations/005_server_side_publication.sql', import.meta.url), 'utf8');
+
+test('server-side publication RPC requires manager role, valid month, and a clear validation result', () => {
+  assert.match(publicationMigration, /create or replace function public\.publish_workspace_state\(/i);
+  assert.match(publicationMigration, /not public\.is_manager\(\)/i);
+  assert.match(publicationMigration, /INVALID_ROSTER_MONTH/);
+  assert.match(publicationMigration, /CLIENT_VALIDATION_NOT_CLEAR/);
+  assert.match(publicationMigration, /ROSTER_MUST_BE_MARKED_PUBLISHED/);
+});
+
+test('server-side publication independently rejects assignment conflicts and ineligible resources', () => {
+  for (const code of ['OUT_OF_MONTH_ASSIGNMENT','WEEKLY_OFF_ASSIGNMENT_CONFLICT','EMPLOYEE_ABSENCE_CONFLICT','PROCESS_OUTSIDE_BUNDLE','EMPLOYEE_NOT_ELIGIBLE_FOR_PROCESS','DOUBLE_BOOKING']) {
+    assert.match(publicationMigration, new RegExp(code));
+  }
+});
+
+test('publication is revision-checked and writes an immutable audit event in the same transaction', () => {
+  assert.match(publicationMigration, /revision=p_expected_revision for update/i);
+  assert.match(publicationMigration, /WORKSPACE_VERSION_CONFLICT/);
+  assert.match(publicationMigration, /insert into public\.audit_events/i);
+  assert.match(publicationMigration, /ROSTER_PUBLISHED/);
+  assert.match(publicationMigration, /grant execute on function public\.publish_workspace_state\(jsonb,bigint\) to authenticated/i);
+});
+
+test('normal snapshot saves cannot mutate the currently published roster in place', () => {
+  assert.match(publicationMigration, /PUBLISHED_ROSTER_IMMUTABLE/);
+  assert.match(publicationMigration, /v_existing_roster is distinct from v_incoming_roster/i);
+});
+
+test('frontend uses the dedicated publication RPC instead of generic snapshot save for publish', () => {
+  assert.match(app, /rpc\('publish_workspace_state'/);
+  assert.match(app, /p_expected_revision:cloudRevision/);
+});

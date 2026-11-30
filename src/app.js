@@ -282,11 +282,20 @@ async function publish(){
   audit('Roster published',`Published ${r.month} with ${r.assignments.length} assignments`);
   r.publishedAt=new Date().toISOString();
   r.snapshot=clone({data:state.data,roster:r});
-  save();
+  // Persist locally immediately, but use the dedicated database publication RPC
+  // rather than the ordinary snapshot-save path for the status transition.
+  localStorage.setItem(storeKey,JSON.stringify(state));
   if(authenticatedUser&&cloudHydrated){
     if(cloudSaveTimer){clearTimeout(cloudSaveTimer);cloudSaveTimer=null;}
     try{
-      await persistWorkspaceState();
+      await cloudSavePromise;
+      const {data:revision,error}=await supabase.rpc('publish_workspace_state',{
+        p_payload:clone(state),p_expected_revision:cloudRevision
+      });
+      if(error) throw error;
+      cloudRevision=Number(revision);
+      const status=$('#syncStatus');
+      if(status){status.textContent='All changes saved';status.dataset.state='saved';}
     }catch(error){
       state=before;
       localStorage.setItem(storeKey,JSON.stringify(state));
