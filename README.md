@@ -145,3 +145,8 @@ Build with `npm run build` and deploy the generated `dist/` directory. Configure
 ### Role and audit governance (Phase 3)
 
 Migration `006_role_scope_and_audit_governance.sql` establishes pod-scoped RLS for the normalized relational tables and a server-mediated append-only audit write function. The live browser app remains Manager-only while it still reads/writes a global JSONB workspace snapshot; enabling Pod Lead or Viewer UI access before normalized repository cutover would be an unsafe cross-pod data exposure.
+
+
+## Reliability and performance checks
+
+Run the automated suite with `npm test`. Run the deterministic month-scale benchmark with `node tests/benchmark.mjs`; it exercises the 33-employee, 20-brand sample workspace over February, a 30-day month, and a 31-day month. Benchmark numbers are environment-specific and are not production performance guarantees.

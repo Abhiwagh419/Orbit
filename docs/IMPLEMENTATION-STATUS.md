@@ -34,7 +34,7 @@ Last updated: 30 November 2026.
 
 ## Checks performed for this package
 
-- `npm test`: 50 tests passed, including scheduling, validation, change-impact, replacement, fairness, persistence, publication, normalized-schema, role-scope and audit-governance contract tests.
+- `npm test`: 56 tests passed, including scheduling, validation, change-impact, replacement, fairness, month-boundary and employment-date edge cases, deterministic generation, 12 perturbation scenarios, persistence, publication, normalized-schema, role-scope and audit-governance contract tests.
 - `node --check src/app.js`: passed.
 - Month-wide min-cost maximum-flow, four strategy objective, strategy constraint preservation, deterministic output and risk classification tests: passed.
 - `node --check server.mjs`: passed.
@@ -74,3 +74,13 @@ The roster page now opens in a weekly-first schedule view to avoid compressing a
 - Added explicit solver metadata to each generated roster: algorithm, requested/filled/unfilled slots, objective cost and optimality scope. Four strategy variants solve the same monthly constraint graph with different cost weights.
 - Each plan is optimal for its encoded linear cost model. Comparing the four plans remains a policy-weighted recommendation, not a proof of a universally best schedule. Fixed weekly-off rules remain hard constraints; automatic weekly-off placement is not part of this phase.
 - The solver still runs in the browser. Trusted server-side generation and complete server-side recomputation remain future work.
+
+
+## Phase 5 — automated reliability and scale checks
+
+- Expanded the automated suite from 50 to 56 tests.
+- Added explicit tests for out-of-month assignments, join/exit date boundaries, leave and comp-off conflicts, deterministic generation, impossible workforce handling, and 12 deterministic workforce/absence perturbation scenarios across all four strategy variants.
+- Perturbation tests distinguish integrity violations from legitimate staffing shortages: uncovered demand is allowed to be reported as a hard coverage finding, but invalid assignments are never accepted as coverage.
+- Added `tests/benchmark.mjs` for reproducible 33-employee / 20-brand month-scale timing across 28-, 30- and 31-day months.
+- Benchmark observation in this container: generation 555–663 ms; independent validation 7.1–8.0 ms. Treat as a baseline only; repeat on the target deployment runtime.
+- All 56 automated tests and all JavaScript syntax checks pass. Vite production build, live Supabase integration, browser-level E2E, and multi-session concurrency tests remain outstanding because dependencies and a live project session were unavailable in this environment.

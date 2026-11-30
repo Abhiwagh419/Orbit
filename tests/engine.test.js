@@ -382,3 +382,79 @@ test('month-wide optimizer maximizes coverage and reports its solved objective',
   assert.equal(roster.optimization.optimality,'OPTIMAL_FOR_ENCODED_LINEAR_COST_MODEL');
   assert.equal(validateRoster(roster,data).hardCount,4,'the four Sunday demand rows remain validly reported as uncovered');
 });
+
+
+test('validator rejects assignments outside the selected month',()=>{
+  const data=fresh();
+  const roster=generateRoster({month:'2026-12',data});
+  const assignment=roster.assignments[0];
+  assignment.date='2027-01-01';
+  const result=validateRoster(roster,data);
+  assert.ok(result.issues.some(issue=>issue.code==='OUT_OF_MONTH_ASSIGNMENT'));
+});
+
+test('validator rejects assignments before an employee join date and after exit date',()=>{
+  const data=fresh();
+  const roster=generateRoster({month:'2026-12',data});
+  const first=roster.assignments[0];
+  const employee=data.employees.find(item=>item.id===first.employeeId);
+  employee.joinedOn='2026-12-15';
+  const before=validateRoster(roster,data);
+  assert.ok(before.issues.some(issue=>issue.code==='UNAVAILABLE_ASSIGNMENT'));
+  employee.joinedOn='2025-01-01';
+  employee.exitedOn='2026-12-01';
+  const after=validateRoster(roster,data);
+  assert.ok(after.issues.some(issue=>issue.code==='UNAVAILABLE_ASSIGNMENT'));
+});
+
+test('validator rejects assignments on approved leave and comp-off dates',()=>{
+  const data=fresh();
+  const roster=generateRoster({month:'2026-12',data});
+  const assignment=roster.assignments[0];
+  data.absences.push({id:'leave-mutant',employeeId:assignment.employeeId,date:assignment.date,type:'LEAVE'});
+  const leave=validateRoster(roster,data);
+  assert.ok(leave.issues.some(issue=>issue.code==='UNAVAILABLE_ASSIGNMENT'));
+  data.absences[0].type='COMP_OFF';
+  const comp=validateRoster(roster,data);
+  assert.ok(comp.issues.some(issue=>issue.code==='UNAVAILABLE_ASSIGNMENT'));
+});
+
+test('generator remains deterministic across repeated runs for identical scheduling inputs',()=>{
+  const data=fresh();
+  const first=generateRoster({month:'2026-12',data,strategy:'BALANCED_SLA'});
+  const second=generateRoster({month:'2026-12',data,strategy:'BALANCED_SLA'});
+  const normalize=roster=>roster.assignments.map(a=>`${a.date}|${a.bundleId}|${a.employeeId}|${a.processIds.join(',')}`).sort();
+  assert.deepEqual(normalize(first),normalize(second));
+});
+
+test('generated roster invariants hold over multiple workforce and absence perturbations',()=>{
+  for(let scenario=0;scenario<12;scenario++){
+    const data=fresh();
+    // Vary weekly-off patterns and add deterministic, date-scoped absences.
+    data.employees.forEach((employee,index)=>{
+      employee.weeklyOffDay=(index+scenario)%7;
+      if((index+scenario)%9===0)data.absences.push({
+        id:`scenario-${scenario}-absence-${employee.id}`,
+        employeeId:employee.id,
+        date:`2026-12-${String(1+(index%27)).padStart(2,'0')}`,
+        type:scenario%2?'LEAVE':'COMP_OFF'
+      });
+    });
+    const roster=generateRoster({month:'2026-12',data,strategy:['BALANCED_SLA','FAIRNESS_FIRST','PREFERENCE_FIRST','LOWEST_RISK'][scenario%4]});
+    const keys=roster.assignments.map(a=>`${a.employeeId}|${a.date}`);
+    assert.equal(new Set(keys).size,keys.length,`scenario ${scenario}: duplicate employee-day assignment`);
+    const checked=validateRoster(roster,data);
+    assert.ok(checked.issues.every(issue=>issue.code==='INSUFFICIENT_COVERAGE'),`scenario ${scenario}: unexpected integrity issue ${JSON.stringify(checked.issues.filter(issue=>issue.code!=='INSUFFICIENT_COVERAGE').slice(0,2))}`);
+    assert.ok(roster.optimization.filledSlots<=roster.optimization.requestedSlots);
+    assert.equal(roster.optimization.unfilledSlots,roster.optimization.requestedSlots-roster.optimization.filledSlots);
+  }
+});
+
+test('empty or impossible workforce produces explicit coverage gaps instead of invalid assignments',()=>{
+  const data=fresh();
+  data.employees.forEach(employee=>{employee.isRostered=false;});
+  const roster=generateRoster({month:'2026-12',data});
+  assert.equal(roster.assignments.length,0);
+  assert.ok(roster.validation.issues.some(issue=>issue.code==='INSUFFICIENT_COVERAGE'));
+  assert.equal(roster.optimization.filledSlots,0);
+});
