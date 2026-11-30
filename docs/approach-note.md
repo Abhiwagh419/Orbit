@@ -2,28 +2,40 @@
 
 ## Problem framing
 
-This is a constraint-based workforce scheduling problem, not a calendar-rendering exercise. The model separates employees, pods, brands, processes, process bundles, eligibility, operating requirements, dated absences and roster assignments.
+The assessment is a constraint-based workforce scheduling problem, not a calendar-rendering exercise. Orbit models employees, pods, brands, processes, work bundles, eligibility, operating calendars, staffing requirements, dated absences and roster assignments separately.
+
+The core design decision is to calculate demand at the process level, then represent compatible processes as bundles when one employee can perform them concurrently during the same full shift. This distinguishes shared work from independently staffed work and avoids treating every process as an unrelated headcount requirement.
 
 ## Scheduling approach
 
-The generator expands the selected month's operating bundle demand into staffing slots and solves a min-cost maximum-flow network across the entire month. Each employee/date pair has a capacity of one, preventing double-booking. Employee monthly load is represented by convex-cost capacity units, so later assignments to the same employee carry progressively higher marginal cost. Candidate edge costs encode eligibility tier, pod affinity and optional employee preference.
+For a selected month, the generator enumerates operating dates, calculates each process's demand from its calendar and staffing rules, and expands the resulting bundle demand into staffing slots. It builds a month-wide min-cost maximum-flow network:
 
-The solver first maximizes the number of filled slots, then minimizes the encoded costs. It is optimal for that explicit network objective, not for every possible business preference or unmodelled rule. Remaining unfilled slots indicate that the current eligibility/availability graph cannot support more assignments. A separate validator independently recomputes operating demand and checks availability, eligibility, assignment uniqueness, calendar state and coverage.
+- Employee/date capacity is one, preventing full-shift double-booking.
+- Candidate edges exist only for employees who are active, available and eligible for every process in the bundle.
+- Maximum flow prioritizes the number of covered staffing slots.
+- Encoded edge costs then represent eligibility tier, pod affinity, optional employee preference and convex monthly workload balancing.
 
-## Business assumptions
+A separate validator recomputes demand from the configured rules and checks assignment uniqueness, eligibility, availability, calendar state and coverage. Unfilled demand is surfaced as a dated coverage finding rather than hidden by an invalid assignment.
 
-- All sample employees share one 10:00–19:00 IST shift.
-- A process bundle groups processes that one employee can handle concurrently. Shared bundle demand uses the maximum requirement; independently staffed processes must be separate bundles.
-- Weekly off is a fixed employee weekday in this version.
-- Holidays, brands and employee records are fictional sample data.
-- Relief eligibility is explicitly configured; the application does not infer skills.
+The four strategy variants use different policy weights. Each is optimal for its own encoded cost model; the comparison is not a claim of a universally optimal business roster.
 
-## Human control
+## Persistence and publication
 
-The manager maintains eligibility, calendar rules, baseline staffing requirements, date-specific process exceptions and approved absences. The engine generates a draft and the independent validator blocks publication when hard findings remain. Human review remains necessary for bundle compatibility and staffing-policy decisions.
+Supabase Auth protects the Manager workspace. The active application persists its workspace as a revision-checked JSONB snapshot. The publication RPC performs database-side assignment integrity checks, recomputes process calendars, date overrides, shared-bundle demand and per-process coverage through migration 007, increments the revision and records the publication event atomically.
 
-## Delivery status
+The normalized relational schema and pod-scoped RLS policies are foundations for a future repository cutover. The browser application has not yet switched from the JSONB snapshot to normalized entity persistence. The current UI is Manager-only; Pod Lead and Viewer workflows remain disabled. Roster generation and interactive validation still execute in the browser.
 
-Implemented: browser application, deterministic generator, independent validator, roster and coverage views, manual assignment changes, master-data configuration, Supabase email/password authentication, Manager-role authorization, persisted sessions, manager-RLS-protected JSONB workspace snapshot with revision-checked RPC writes, date-specific process demand overrides, CSV export and automated tests.
+## Business assumptions and human control
 
-Still outstanding: switching the app from the JSONB snapshot to normalized relational tables, server-side scheduling and full server-side demand recomputation, automatic merge of concurrent edits, enabling Pod Lead/Viewer UI after the data cutover, automatic weekly-off placement, and verified public deployment. The workspace snapshot migration must be applied and live authentication/persistence must be tested in the submitter's Supabase project.
+- Sample employees share one 10:00–19:00 IST General shift.
+- A bundle means its processes can be performed concurrently by one employee during the same shift.
+- Shared bundle demand uses the maximum active process requirement; independent work must be represented by separate bundles.
+- Weekly offs are fixed employee weekdays in this version.
+- Holidays, brands and employee records in the assessment dataset are fictional.
+- Relief eligibility is configured explicitly; the application does not infer skills.
+
+The manager controls eligibility, bundle compatibility, calendars, staffing minimums, weekly offs, approved absences, manual draft changes and publication. These decisions require operational context and should remain reviewable by a human. The system automates repetitive matching, validation, impact analysis and recommendations, while refusing to silently violate hard constraints.
+
+## Verification status
+
+The project owner reports that the current source passes 59 automated tests and a Vite production build, migration 007 is applied in production, and the deployed application is available at https://orbit-roster.vercel.app/. The November 2026 production snapshot was verified at revision 17 with 796 assignments after migration verification. These are owner-reported results and should be rechecked if the source or database changes.

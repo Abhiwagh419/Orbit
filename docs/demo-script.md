@@ -1,47 +1,63 @@
-# 3–5 minute demo walkthrough
+# 3–5 minute demo walkthrough — Orbit
 
-## 0:00–0:30 — Context
-- Sign in using the Manager account. From the clean workspace, explicitly load the assessment demo dataset, then point out the 33 rostered employees, 20 brands and 3 pods.
-- Explain that 16 brands use a single-resource model and 4 use multi-resource staffing.
-- Mention that each process has its own calendar and minimum staffing rule.
+**Live URL:** https://orbit-roster.vercel.app/
 
-## 0:30–1:30 — Generate and inspect
-- Select the month in the top-right month picker.
-- Click **Generate roster**.
-- Show the overview metrics and coverage health.
-- Open **Monthly roster**. Filter by pod, brand, process and employee.
-- Explain the work/off/leave states and that a person can only hold one full-shift bundle per date.
+## Before recording
 
-## 1:30–2:30 — Workforce and configuration
-- Open Team & allocation. Show the employee directory and existing eligibility.
-- Demonstrate editing an employee weekly off, adding a sample employee, or creating a brand process.
-- Explain that workspace changes are persisted to the authenticated cloud workspace and that eligibility must be configured before a new resource can cover work.
+- Use the deployed application and confirm the Manager account can sign in.
+- Keep the published November 2026 roster unchanged. It is a production record and must not be regenerated, edited or reset.
+- Use a separate future month for demonstrations that create draft changes. Do not publish a demonstration draft unless you deliberately intend to create a real published record.
+- Use only fictional assessment data. Do not show passwords, environment variables, Supabase secrets or personal information.
+- Keep the recording between 3 and 5 minutes.
 
-## 2:30–3:15 — Multi-resource coverage
-- Open **Coverage**.
-- Select a multi-resource brand such as Sunday Supply, Luma Wellness, Northstar Gear or Bare & Better.
-- Explain that two people share one process bundle while a third employee covers a separate process bundle.
-- Explain why shared bundle demand uses MAX, while independent bundles require separate employees.
+## 0:00–0:25 — Problem and scale
 
-## 3:15–4:00 — Change impact
-- Open **Changes & validation** and record an approved leave for an employee on a working date.
-- Show the non-mutating impact preview: affected assignment count, new validation findings and ranked replacement candidates.
-- Apply a recommended replacement and show that the complete draft is revalidated. If no eligible replacement exists, show the hard coverage gap and explain that Manager intervention is required.
-- Alternatively, remove a work cell in a draft roster to intentionally create a coverage gap; show that the validator blocks publication.
+- Introduce Orbit as a workforce roster planning tool for operations teams.
+- Show the overview: 33 employees, 20 brands and 3 pods.
+- Explain that 16 brands use a single-primary-resource pattern and 4 use multi-resource staffing.
+- Mention that processes can have different operating calendars and minimum staffing requirements.
 
-## 4:00–4:35 — Manager resolution and publication
-- Add a manual assignment in an empty cell using an eligible available employee and the matching bundle.
-- Show that the roster is revalidated immediately.
-- If all hard findings are cleared, publish the roster. Show the read-only published state.
-- Export the roster as CSV.
+## 0:25–1:15 — Generate and inspect a roster
 
-## 4:35–4:50 — Technical close
-- Explain the daily bipartite matching approach and independent demand recomputation in the validator.
-- Be transparent: Supabase Auth and a Manager-protected JSONB workspace snapshot are implemented, while scheduling and validation still execute in the browser. This is not yet a normalized multi-tenant production architecture.
+- Select a future demonstration month, not November 2026.
+- Generate the monthly roster.
+- Show assignment, required-staffing and coverage-gap metrics.
+- Open Monthly roster and show the weekly schedule, filters and work/off/leave states.
+- Explain that the scheduler plans across the whole month and enforces one full-shift assignment per employee per day.
 
-## 4:50–5:00 — Persistence and controls
-- Refresh the page and show that the Manager session is restored.
-- Show the cloud-save status after a change. Explain that revision-checked writes reject stale saves from another session rather than silently overwriting newer data.
-- Sign out and show that the workspace is no longer accessible until a Manager signs in again.
-- Be transparent that scheduling and validation execute in the browser and that the current persistence layer stores a JSONB workspace snapshot; do not claim server-side scheduling or normalized entity writes.
-- For the final evaluation workspace, use the top-right reset control to clear the fictional dataset; the Manager can reload the assessment demo later if needed.
+## 1:15–1:55 — Workforce and process configuration
+
+- Open Team & allocation.
+- Show employee-to-pod membership, eligibility and weekly-off configuration.
+- Explain that brand processes have their own calendars and minimum staffing rules.
+- If time permits, show an existing multi-resource brand and distinguish shared work bundles from independently staffed bundles. Avoid saving unnecessary production changes.
+
+## 1:55–2:45 — Coverage and change impact
+
+- Open Coverage and show required staff-days, covered staff-days and uncovered process-days.
+- Open Changes & validation.
+- Demonstrate an absence/availability change only in the future-month draft.
+- Show the impact preview, affected assignment count, validation findings and replacement recommendations.
+- If no feasible replacement exists, explain that Orbit reports the gap and requires Manager intervention rather than assigning an ineligible employee.
+
+## 2:45–3:30 — Validation and publication safeguards
+
+- Explain that manual draft changes are revalidated.
+- Show a validation finding or a controlled test gap if one is already present in the draft.
+- Explain that hard findings block publication.
+- Describe the database publication boundary accurately: PostgreSQL checks assignment integrity and independently recomputes calendar-derived coverage before accepting publication.
+- Do not claim that roster generation runs on the server; it currently runs in the browser.
+
+## 3:30–4:00 — Persistence and technical close
+
+- Show the saved-state indicator.
+- Refresh the page and show that the authenticated Manager session is restored.
+- Briefly explain revision-checked snapshot writes and the publication audit event.
+- Close with the architecture boundary: the current app uses a Manager-protected JSONB workspace snapshot; normalized relational tables and pod-role policies are foundations, not yet the active browser repository.
+
+## Recording discipline
+
+- Do not regenerate or edit the published November 2026 roster.
+- Do not clear/reset the production workspace after recording.
+- Do not present fictional sample data as real company workforce data.
+- Do not claim Pod Lead/Viewer UI, server-side generation, automatic weekly-off optimization, or normalized entity persistence.
