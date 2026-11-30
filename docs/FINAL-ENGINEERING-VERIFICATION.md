@@ -1,60 +1,52 @@
 # Orbit engineering verification
 
-Last reviewed: 30 November 2026.
+## What was checked
 
-## Source-package checks
+This note records checks run on the source package. It does not mean the live Supabase project or public deployment has been tested.
 
-The latest uploaded `Orbit-main` ZIP was inspected and tested directly.
-
-- `npm test`: **57 tests passed, 0 failed**.
-- `node --check`: all 10 JavaScript files passed.
-- `node tests/benchmark.mjs`: 28-, 30- and 31-day months generated valid schedules for 33 employees and 20 brands, with zero hard findings.
-- Static-server security contract tests passed as part of the test suite.
-- SQL migrations 004–006 were inspected and covered by static contract tests. Static tests do not execute PostgreSQL policies or prove live database behavior.
-- The applicant reports that `npm ci` and `npm run build` both passed locally after this package was prepared. The uploaded ZIP excludes `node_modules`, so this review did not independently rerun Vite's production build.
+- `npm test`: 57 tests passed.
+- `node --check`: passed for the application, test and server JavaScript files.
+- `node tests/benchmark.mjs`: generated and validated schedules for 28-, 30- and 31-day months using 33 employees and 20 brands.
+- The SQL migrations were reviewed and covered by static contract tests. They were not run against the live Supabase project.
+- The static server returned the app files successfully and blocked hidden files and project configuration paths.
 
 ## Scheduling checks
 
 - The generator uses month-wide min-cost maximum-flow.
-- Maximum flow prioritizes filled demand slots; encoded costs then optimize eligibility tier, pod affinity, optional preferences when present, and convex monthly workload.
-- Each employee has capacity for one full-shift assignment per date.
-- Eligibility, weekly offs, employment dates and dated absences are enforced.
-- The independent validator recalculates operating demand from configured calendars and minimum staffing.
-- Invalid assignments do not count toward effective coverage.
-- Repeated runs with identical inputs are deterministic.
-- Insufficient eligible capacity is reported as dated coverage gaps. This is not represented as a formal proof of global infeasibility for every possible business model.
+- Each employee can receive only one full-shift assignment per day.
+- Eligibility, weekly offs, employment dates and absences are checked before assignment.
+- The validator recalculates demand from the current settings.
+- Invalid assignments do not count toward coverage.
+- Repeated runs with the same inputs produce the same assignments.
+- If there are not enough eligible employees, the roster reports coverage gaps.
 
-## Assessment fit
+## Database and access checks
 
-Implemented in the current browser application:
-- 33 fictional employees, 20 brands, 3 pods and 3 named pod leads in the opt-in demo dataset.
-- 16/20 single-primary-resource brand patterns and 4 multi-resource brand patterns.
-- Five process types, per-process operating calendars, minimum staffing, and date-specific process exceptions.
-- Employee weekly offs, leave, unavailability and comp-off dates.
-- Monthly generation, company/pod/brand/process/employee filtering, coverage inspection, manual draft edits, validation, absence impact preview, replacement recommendations, workload diagnostics, plan comparison and CSV export.
-- Supabase Manager authentication and revision-checked JSONB workspace persistence.
+- Workspace saves use a revision-checked database function.
+- Publishing uses a separate Manager-only database function. It checks key assignment conflicts, updates the workspace revision and writes an audit event in one transaction.
+- Normal saves cannot edit the same published roster in place.
+- Migration 006 adds pod-scoped policies to the normalized tables.
+- The current app still uses the Manager-only JSONB workspace. Pod Lead and Viewer login remain disabled until the app switches to pod-scoped relational data.
+- Migration 007 adds independent PostgreSQL recomputation of process calendars, holidays, date overrides, shared-bundle demand and per-process coverage before publication. Server-side roster generation remains outside scope.
 
-## Database and access boundary
+## Build and live testing
 
-- The active application data source remains one Manager-protected `workspace_state` JSONB snapshot. The normalized relational tables introduced by migration 004 are a schema foundation; the frontend has not cut over to them.
-- Migration 005 adds a Manager-only publication RPC with independent checks for key assignment integrity constraints, optimistic revision control, an atomic publication audit event, and published-roster immutability.
-- The publication RPC does **not** independently recalculate every process calendar, date-specific demand override or coverage requirement. The browser engine remains responsible for complete demand validation before publication.
-- Migration 006 adds pod-scoped RLS foundations for normalized tables. The current browser application remains Manager-only; Pod Lead and Viewer UI workflows are not enabled.
-- The activity history inside the JSONB workspace remains client-editable. Database publication audit events are append-only.
-- Revision conflicts reject stale writes; the application does not automatically merge concurrent edits.
+A clean dependency install did not finish in this environment. The available `node_modules` folder was incomplete, so `npm run build` failed because Vite was not available. Do not describe this package as production-build verified yet.
 
-## Remaining live checks
+The following checks still need to be run with the actual Supabase project and hosting account:
 
-These cannot be established by inspecting the ZIP or passing Node tests:
+1. Apply any missing migrations in a test Supabase project.
+2. Test Manager, Pod Lead and Viewer policies with separate accounts.
+3. Test stale saves and publication from two browser sessions.
+4. Verify that a published roster cannot be edited in place.
+5. Run `npm ci`, `npm test` and `npm run build` on a machine with package registry access.
+6. Deploy and test login, refresh, saving, publishing and the demo-data loader on the public URL.
 
-1. Confirm which migrations are already installed in the target Supabase project; apply only missing migrations, in order.
-2. Verify Manager login, invalid-login rejection, session restoration and logout against the live project.
-3. Use separate test accounts to verify Manager, Pod Lead and Viewer RLS on normalized tables. Do not enable Pod Lead/Viewer in the current app before repository cutover.
-4. Test stale saves and simultaneous publication from two browser sessions.
-5. Verify the published-roster immutability guard and publication audit event in the live database.
-6. Deploy the exact verified Git commit and test login, refresh, persistence, demo loading, generation, validation and export on the public URL.
-7. Record the required 3–5 minute demo and provide the application, repository, LinkedIn and approach-note links.
+## Current limits
 
-## Overall conclusion
-
-The source package is internally consistent enough to run its automated scheduling and validation checks, and the applicant reports a successful local production build. It implements the central scheduling problem substantially. It is not yet evidence of a fully normalized, multi-role production system, and public deployment plus live Supabase security/concurrency verification remain release gates.
+1. The app still stores its active workspace in one JSONB snapshot.
+2. The normalized tables are not yet the app's live data source.
+3. Scheduling and complete coverage validation still run in the browser.
+4. Weekly offs are configured by weekday; the app does not optimize weekly-off placement.
+5. Concurrent edits are rejected when the revision is stale. There is no automatic merge.
+6. Pod Lead and Viewer database policies exist for normalized data, but their UI workflows are not enabled.

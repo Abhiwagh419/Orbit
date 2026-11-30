@@ -36,7 +36,7 @@
 - Export the roster as CSV.
 
 ## 4:35–4:50 — Technical close
-- Explain the month-wide min-cost maximum-flow approach and independent demand recomputation in the validator.
+- Explain the daily bipartite matching approach and independent demand recomputation in the validator.
 - Be transparent: Supabase Auth and a Manager-protected JSONB workspace snapshot are implemented, while scheduling and validation still execute in the browser. This is not yet a normalized multi-tenant production architecture.
 
 ## 4:50–5:00 — Persistence and controls

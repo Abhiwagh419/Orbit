@@ -47,7 +47,7 @@ Open the local URL printed by Vite. Sign in with the existing Manager email and 
 
 The browser application keeps its scheduling engine and current domain model intact. To avoid destructive or lossy remapping of the existing string identifiers and bundle semantics, the current integration stores the complete workspace snapshot (master data, absences, roster, versions, overrides and activity history) as JSONB in one `workspace_state` row. RLS permits only authenticated profiles whose database role is `MANAGER` to read or write that row. The authenticated user ID is attached to each update. When two sessions edit concurrently, stale writes are rejected by revision checks. Publishing uses the dedicated `publish_workspace_state` RPC, which independently checks key assignment conflicts, commits the snapshot revision and an audit event atomically, and blocks in-place edits to the published roster.
 
-This is a pragmatic single-workspace assessment implementation, not a normalized multi-tenant production architecture. The relational tables in `schema.sql`, extended by migration 004, form the normalized model foundation. The current browser app does not yet write each entity into those tables. The activity history in the snapshot remains client-editable; the database `audit_events` entry for publication is append-only. The publication RPC independently checks month boundaries, active employee/brand/bundle references, employment dates, weekly offs, absences, process membership, eligibility and double-booking. Calendar-derived demand and coverage sufficiency are still validated by the browser engine and are not yet independently recomputed in PostgreSQL.
+This is a pragmatic single-workspace assessment implementation, not a normalized multi-tenant production architecture. The relational tables in `schema.sql`, extended by migration 004, form the normalized model foundation. The current browser app does not yet write each entity into those tables. The activity history in the snapshot remains client-editable; the database `audit_events` entry for publication is append-only. The publication RPC independently checks month boundaries, active employee/brand/bundle references, employment dates, weekly offs, absences, process membership, eligibility and double-booking. Migration 007 additionally recomputes process operating calendars, holidays, date-specific overrides, shared-bundle demand and per-process coverage in PostgreSQL; publication no longer relies solely on the browser-supplied coverage result. Server-side roster generation is still not implemented.
 
 ## Deployment
 
@@ -63,7 +63,7 @@ Before submitting, verify:
 
 ## Remaining production hardening
 
-Phase 1 now adds the normalized schema foundation but does not yet migrate live workspace records or switch the app's repository. A production multi-user release still needs a tested snapshot import, repository cutover and rollback; pod-scoped policies; trusted server-side generation and complete calendar/coverage validation; Revision-checked snapshot writes are implemented, but conflicts require a reload and manual reapplication; there is no automatic merge.
+Phase 1 now adds the normalized schema foundation but does not yet migrate live workspace records or switch the app's repository. A production multi-user release still needs a tested snapshot import, repository cutover and rollback; pod-scoped policies; trusted server-side roster generation; Revision-checked snapshot writes are implemented, but conflicts require a reload and manual reapplication; there is no automatic merge.
 
 
 ## Phase 2 migration
@@ -82,3 +82,10 @@ Audit writes for Pod Leads must use `public.record_audit_event(action, entity_ty
 ## Before deployment
 
 Copy `.env.example` to `.env.local` and enter the Supabase project URL and publishable key. The publishable key is intended for browser use; never use a service-role or secret key in this file. Run `npm ci`, `npm test` and `npm run build` before deploying. Test role policies and publication with separate accounts in a test Supabase project first.
+
+
+### Phase 4 — independent server-side coverage validation
+
+After migrations 001–006, run `supabase/migrations/007_server_side_coverage_validation.sql` in the staging Supabase SQL Editor. This migration adds a private helper called only by the Manager-only publication RPC. It recomputes each active bundle's process operating dates from process/brand calendars, holidays and date overrides; derives shared-bundle demand using the maximum active-process minimum; requires each assignment to contain exactly the processes operating for that bundle/date; and rejects any process whose assigned eligible staff count is below the derived demand. The helper's direct execution is revoked from `PUBLIC`, `anon` and `authenticated`.
+
+Run this migration in staging first. Test a fully covered month, a month with a known absence/coverage gap, a closed-process override, an open-process override, a minimum-staff override, and a deliberately falsified client validation result. Do not run it against production until these staging tests pass. This migration does not move the app to normalized-table persistence and does not implement server-side roster generation.

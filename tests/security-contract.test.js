@@ -125,3 +125,23 @@ test('Pod Leads can edit only own-pod draft rosters while publication remains Ma
   assert.match(governanceMigration, /create policy assignments_scoped_draft_write on public\.roster_assignments for all/i);
   assert.match(publicationMigration, /not public\.is_manager\(\)/i);
 });
+
+
+const coverageMigration = await readFile(new URL('../supabase/migrations/007_server_side_coverage_validation.sql', import.meta.url), 'utf8');
+
+test('server-side publication independently recomputes calendars, overrides and staffing coverage', () => {
+  assert.match(coverageMigration, /create or replace function public\.assert_workspace_roster_coverage\(p_payload jsonb\)/i);
+  assert.match(coverageMigration, /generate_series\(v_month_start, v_month_end, interval '1 day'\)/i);
+  assert.match(coverageMigration, /no_sundays_holidays/i);
+  assert.match(coverageMigration, /fromDate/);
+  assert.match(coverageMigration, /greatest\(v_bundle_demand, v_min_staff\)/i);
+  assert.match(coverageMigration, /ASSIGNMENT_PROCESS_SET_MISMATCH/);
+  assert.match(coverageMigration, /INSUFFICIENT_COVERAGE/);
+  assert.match(coverageMigration, /perform public\.assert_workspace_roster_coverage\(p_payload\)/i);
+});
+
+test('coverage helper is not directly executable by browser roles', () => {
+  assert.match(coverageMigration, /revoke all on function public\.assert_workspace_roster_coverage\(jsonb\) from public/i);
+  assert.match(coverageMigration, /revoke all on function public\.assert_workspace_roster_coverage\(jsonb\) from anon/i);
+  assert.match(coverageMigration, /revoke all on function public\.assert_workspace_roster_coverage\(jsonb\) from authenticated/i);
+});
