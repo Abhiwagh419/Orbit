@@ -4,7 +4,7 @@ Orbit uses Supabase Auth for manager sign-in and a manager-RLS-protected `worksp
 
 ## Existing project bootstrap
 
-The base relational schema is `supabase/schema.sql`. Workspace persistence and security migrations are `supabase/migrations/001_workspace_state.sql`, `002_manager_policy_hardening.sql`, and `003_workspace_concurrency.sql`.
+The base relational schema is `supabase/schema.sql`. Workspace persistence and security migrations are `supabase/migrations/001_workspace_state.sql`, `002_manager_policy_hardening.sql`, `003_workspace_concurrency.sql`, and `004_normalized_operational_foundation.sql`.
 
 If the base schema has already been applied and the Manager profile exists:
 
@@ -16,7 +16,7 @@ If the base schema has already been applied and the Manager profile exists:
 6. Confirm the `workspace_state` table exists under **Table Editor**, has a `revision` column, and the `save_workspace_state` RPC is listed under **Database → Functions**.
 7. Confirm the Manager account exists in **Authentication → Users** and has a matching `public.profiles` row with `role = 'MANAGER'`.
 
-For the already-configured Orbit project that has migrations 001 and 002 applied, run **only migration 003** now. Do not rerun migrations 001/002 or the base schema on a populated project; the base schema creates enum types and tables that may already exist, and migration 002 adds a constraint that is not intended to be rerun.
+For the already-configured Orbit project that has migrations 001, 002 and 003 applied, run **only migration 004**. Do not rerun migrations 001/002/003 or the base schema on a populated project; the base schema creates enum types and tables that may already exist.
 
 ## Frontend environment
 
@@ -44,7 +44,7 @@ Open the local URL printed by Vite. Sign in with the existing Manager email and 
 
 The browser application keeps its scheduling engine and current domain model intact. To avoid destructive or lossy remapping of the existing string identifiers and bundle semantics, the current integration stores the complete workspace snapshot (master data, absences, roster, versions, overrides and activity history) as JSONB in one `workspace_state` row. RLS permits only authenticated profiles whose database role is `MANAGER` to read or write that row. The authenticated user ID is attached to each update. When two sessions edit concurrently, the later stale save is rejected with a conflict message; reload the page to hydrate the latest cloud state before continuing.
 
-This is a pragmatic single-workspace assessment implementation, not a normalized multi-tenant production architecture. The relational tables in `schema.sql` remain the planned normalized model, but the current browser app does not yet write each entity into those tables. The activity history is part of the workspace snapshot and is therefore not tamper-proof. Roster generation and validation still execute in the browser; publishing is a UI-level workflow, not yet a trusted server-side transaction.
+This is a pragmatic single-workspace assessment implementation, not a normalized multi-tenant production architecture. The relational tables in `schema.sql`, extended by migration 004, form the normalized model foundation. The current browser app does not yet write each entity into those tables. The activity history is part of the workspace snapshot and is therefore not tamper-proof. Roster generation and validation still execute in the browser; publishing is a UI-level workflow, not yet a trusted server-side transaction.
 
 ## Deployment
 
@@ -60,4 +60,4 @@ Before submitting, verify:
 
 ## Remaining production hardening
 
-A production multi-user release should normalize the JSON snapshot into the relational tables, enforce pod-scoped read policies, move generation/validation/publish into a trusted server-side transaction, and add immutable server-side audit events. Revision-checked snapshot writes are implemented, but conflicts require a reload and manual reapplication; there is no automatic merge.
+Phase 1 now adds the normalized schema foundation but does not yet migrate live workspace records or switch the app's repository. A production multi-user release still needs a tested snapshot import, repository cutover and rollback; pod-scoped policies; trusted server-side generation/validation/publish; and server-side audit insertion controls. Revision-checked snapshot writes are implemented, but conflicts require a reload and manual reapplication; there is no automatic merge.

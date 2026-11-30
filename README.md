@@ -2,7 +2,7 @@
 
 A browser-based monthly workforce roster planner created for the Datastraw Technologies Full Stack AI Developer Intern assessment.
 
-> **Delivery status:** Orbit now includes Supabase email/password authentication, Manager-role authorization, persisted sessions, and cloud workspace snapshot persistence. Apply `supabase/migrations/001_workspace_state.sql`, `002_manager_policy_hardening.sql`, and `003_workspace_concurrency.sql` after the existing base schema. The scheduling engine and validation still run in the browser; cloud persistence currently stores a JSONB workspace snapshot rather than writing each domain entity to the normalized relational tables. This is a single-workspace assessment implementation, not a fully hardened multi-tenant production service.
+> **Delivery status:** Orbit now includes Supabase email/password authentication, Manager-role authorization, persisted sessions, and cloud workspace snapshot persistence. Apply `supabase/migrations/001_workspace_state.sql`, `002_manager_policy_hardening.sql`, `003_workspace_concurrency.sql`, and (for the Phase 1 normalized schema foundation) `004_normalized_operational_foundation.sql` after the existing base schema. The scheduling engine and validation still run in the browser; cloud persistence currently stores a JSONB workspace snapshot rather than writing each domain entity to the normalized relational tables. This is a single-workspace assessment implementation, not a fully hardened multi-tenant production service.
 
 ## Run locally
 
@@ -45,9 +45,9 @@ npm test
 - The app reads the authenticated user's `public.profiles` record and denies access unless the role is `MANAGER`.
 - The complete workspace snapshot is saved to `public.workspace_state`; RLS restricts access to Manager profiles. Migration 003 adds revision-checked writes to reject stale concurrent updates.
 - Browser `localStorage` is retained as a cache, not the source of truth after cloud hydration.
-- The JSONB snapshot is an intentional compatibility bridge for the existing string-ID scheduling model. It is not a substitute for normalized relational persistence, server-side validation, or atomic publication.
+- The JSONB snapshot remains the active compatibility bridge for the existing string-ID scheduling model. Phase 1 adds normalized relational tables, stable source-key columns, bundle/process relationships, process-date overrides, assignment/process relationships, manager-only RLS, and integrity guards. The browser app has not yet cut over to those tables. This migration is a safe schema foundation, not a claim that normalized persistence is already live.
 
-See `docs/SUPABASE-SETUP.md` for setup and security limitations. Apply migrations `001_workspace_state.sql`, `002_manager_policy_hardening.sql`, and `003_workspace_concurrency.sql` in order.
+See `docs/SUPABASE-SETUP.md` for setup and security limitations. Apply migrations `001_workspace_state.sql`, `002_manager_policy_hardening.sql`, `003_workspace_concurrency.sql`, and `004_normalized_operational_foundation.sql` in order. Migration 004 is additive and does not switch the browser app off the JSONB snapshot; that repository cutover is intentionally deferred until its import/export and rollback path is tested.
 
 ## Scheduling design
 

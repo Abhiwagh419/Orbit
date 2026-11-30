@@ -24,7 +24,8 @@ Last updated: 30 November 2026.
 | Cloud workspace persistence | Implemented, migrations required | Manager-only RLS JSONB snapshot in `workspace_state`; revision-checked security-definer RPC rejects stale concurrent writes; direct client DML is revoked; not normalized entity persistence |
 | Local browser cache | Implemented | Cache; authenticated startup hydrates from cloud |
 | Server-side scheduling / atomic publish | Not implemented | Generation and validation remain browser-side; publication is not a trusted server transaction |
-| Normalized persistence to operational tables | Not implemented | Current integration persists one workspace snapshot as JSONB |
+| Normalized relational schema foundation | Implemented in Phase 1 | Migration 004 adds source keys, work bundles, bundle/process and bundle/employee relationships, date overrides, assignment/process relationships, manager-only RLS and integrity guards |
+| Live normalized persistence / repository cutover | Not implemented | Browser still reads/writes the JSONB workspace snapshot; no production data has been migrated |
 | Multi-tenant / pod-scoped access | Not implemented | Single shared workspace; Manager-only access |
 | Tamper-proof audit history | Not implemented | Activity history is part of the editable JSONB snapshot |
 | Global month-wide optimization | Not implemented | Deterministic daily matching; does not prove global optimality or infeasibility |
@@ -33,7 +34,7 @@ Last updated: 30 November 2026.
 
 ## Checks performed for this package
 
-- `npm test`: 37 tests passed (scheduling, validation, change impact, replacement selection/application, fairness metrics, clean workspace, date validation, date-specific override scoping and persistence security contract).
+- `npm test`: 40 tests passed (including Phase 1 normalized-schema and security contract tests) (scheduling, validation, change impact, replacement selection/application, fairness metrics, clean workspace, date validation, date-specific override scoping and persistence security contract).
 - `node --check src/app.js`: passed.
 - Four-strategy comparison, strategy constraint preservation, and risk classification tests: passed.
 - `node --check src/engine.js`: passed.
@@ -43,7 +44,8 @@ Last updated: 30 November 2026.
 - `node --check src/engine.js`: passed.
 - `node --check src/supabase.js`: passed.
 - `node --check src/data.js`: passed.
-- `npm ci` timed out in the isolated build environment; the production build must be verified using the user's installed dependencies before deployment.
+- Phase 1 migration SQL was reviewed and covered by static contract tests; it was not executed against the user's live Supabase project in this environment.
+- `npm ci` did not complete in this isolated environment; `npm run build` could not run because Vite was unavailable. Re-run install and build in the project environment before deployment.
 
 The user reports that Manager login and basic manual persistence tests work in their configured Supabase project. Those live operations were not repeated during this code package build. Multi-browser concurrency, non-Manager RLS denial, and public deployment still require verification.
 

@@ -28,3 +28,32 @@ test('publishing waits for cloud persistence and restores the draft if the save 
   assert.match(app, /Publication was not confirmed in the cloud/);
   assert.match(app, /state=before;\s*localStorage\.setItem\(storeKey,JSON\.stringify\(state\)\)/);
 });
+
+
+const normalizedMigration = await readFile(new URL('../supabase/migrations/004_normalized_operational_foundation.sql', import.meta.url), 'utf8');
+
+test('normalized foundation is additive and preserves the existing snapshot during transition', () => {
+  assert.match(normalizedMigration, /add column if not exists source_key text/i);
+  assert.match(normalizedMigration, /create table if not exists public\.work_bundles/i);
+  assert.match(normalizedMigration, /create table if not exists public\.bundle_processes/i);
+  assert.match(normalizedMigration, /create table if not exists public\.bundle_eligibility/i);
+  assert.match(normalizedMigration, /create table if not exists public\.process_date_overrides/i);
+  assert.match(normalizedMigration, /create table if not exists public\.assignment_processes/i);
+  assert.match(normalizedMigration, /create table if not exists public\.data_migration_runs/i);
+  assert.doesNotMatch(normalizedMigration, /drop table\s+public\.workspace_state/i);
+  assert.doesNotMatch(normalizedMigration, /delete from\s+public\.workspace_state/i);
+});
+
+test('normalized foundation applies manager-only RLS to newly introduced operational tables', () => {
+  for (const table of ['work_bundles','bundle_processes','bundle_eligibility','process_date_overrides','assignment_processes','data_migration_runs']) {
+    assert.match(normalizedMigration, new RegExp(`alter table public\\.${table} enable row level security`, 'i'));
+    assert.match(normalizedMigration, new RegExp(`create policy ${table}_manager_all`, 'i'));
+  }
+});
+
+test('normalized foundation protects bundle and audit integrity', () => {
+  assert.match(normalizedMigration, /BUNDLE_PROCESS_BRAND_MISMATCH/);
+  assert.match(normalizedMigration, /ASSIGNMENT_PROCESS_OUTSIDE_BUNDLE/);
+  assert.match(normalizedMigration, /AUDIT_EVENTS_ARE_APPEND_ONLY/);
+  assert.match(normalizedMigration, /create trigger audit_events_immutable before update or delete/i);
+});
