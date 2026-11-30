@@ -273,7 +273,31 @@ function loadAssessmentDemo(){if(!confirm('Load the fictional assessment dataset
 function resetToCleanWorkspace(){if(!confirm('Clear all employees, brands, pods, assignments, absences and roster history from this workspace? This change will sync to Supabase.'))return;state=blankWorkspace();state.roster=generateRoster({month:state.month,data:state.data,overrides:[]});audit('Workspace cleared','Returned to a clean, empty evaluation workspace');save();render();showToast('Workspace cleared and saved.');}
 function generate(){archivePublishedRoster();audit('Roster generated',`Draft generated for ${state.month}`);state.roster=generateRoster({month:state.month,data:state.data,overrides:state.overrides,strategy:selectedStrategy});state.activeVersion=state.roster.id;save();render();showToast(`Draft generated · ${state.roster.validation.hardCount} hard issue(s)`);}
 function revalidate(){const r=ensureRoster();if(r.status==='PUBLISHED'){showToast('Published version is immutable. Generate a new draft to validate changes.');return;}r.validation=validateRoster(r,state.data);r.issues=r.validation.issues;r.demandRows=r.validation.demandRows;save();render();showToast(r.validation.valid?'Validation passed':'Validation complete · issues found');}
-function publish(){const r=ensureRoster();revalidate();if(!r.validation.valid){showToast('Publishing blocked: resolve all hard issues first.');return;}r.status='PUBLISHED';audit('Roster published',`Published ${r.month} with ${r.assignments.length} assignments`);r.publishedAt=new Date().toISOString();r.snapshot=clone({data:state.data,roster:r});save();render();showToast('Roster published and locked.');}
+async function publish(){
+  const r=ensureRoster();
+  revalidate();
+  if(!r.validation.valid){showToast('Publishing blocked: resolve all hard issues first.');return;}
+  const before=clone(state);
+  r.status='PUBLISHED';
+  audit('Roster published',`Published ${r.month} with ${r.assignments.length} assignments`);
+  r.publishedAt=new Date().toISOString();
+  r.snapshot=clone({data:state.data,roster:r});
+  save();
+  if(authenticatedUser&&cloudHydrated){
+    if(cloudSaveTimer){clearTimeout(cloudSaveTimer);cloudSaveTimer=null;}
+    try{
+      await persistWorkspaceState();
+    }catch(error){
+      state=before;
+      localStorage.setItem(storeKey,JSON.stringify(state));
+      render();
+      showToast(`Publication was not confirmed in the cloud. Draft restored: ${error.message}`);
+      return;
+    }
+  }
+  render();
+  showToast('Roster published, saved and locked.');
+}
 function openDemandOverride(){
   if(!state.data.requirements.length){showToast('Add at least one brand process before configuring date exceptions.');return;}
   const select=$('#overrideRequirement');

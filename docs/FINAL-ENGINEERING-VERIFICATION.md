@@ -6,7 +6,7 @@ This record describes the source package as delivered. It is not a claim that th
 
 ## Local checks performed in the package environment
 
-- `npm test`: 32 tests passed after adding two cross-strategy invariants.
+- `npm test`: 37 tests passed, including four validator regression tests for incomplete bundles, inactive brands, non-rostered employees and duplicate process identifiers, plus a publish-persistence failure-path contract test.
 - `node --check src/app.js`: passed.
 - `node --check src/engine.js`: passed.
 - `node --check src/data.js`: passed.
@@ -25,6 +25,7 @@ This record describes the source package as delivered. It is not a claim that th
 - Unavailable or otherwise invalid assignments do not count toward effective coverage.
 - Strategy outputs are deterministic for identical configuration and inputs in the added regression test.
 - Revision-checked workspace writes reject stale revisions instead of silently overwriting newer cloud snapshots.
+- The publish workflow now waits for the cloud save to succeed; if persistence fails, it restores the local draft rather than reporting a successful publication.
 
 ## Known limitations that remain
 
@@ -46,3 +47,4 @@ Do not call the release production-ready until all of the following have been co
 - Two-browser stale-revision conflict behaviour is verified.
 - Published roster immutability is verified.
 - A production deployment is tested for login, refresh persistence, clean workspace and opt-in demo loading.
+

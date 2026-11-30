@@ -140,11 +140,25 @@ export function validateRoster(roster,data){
     assignedByDay.add(key);
     const employee=employees.get(a.employeeId);
     if(!employee){issues.push({severity:'HARD',code:'UNKNOWN_EMPLOYEE',date:a.date,message:`Assignment references an unknown employee.`});assignmentValid=false;}
+    else if(!employee.isRostered){issues.push({severity:'HARD',code:'NON_ROSTERED_EMPLOYEE',date:a.date,employeeId:a.employeeId,message:`${employee.name} is not active in the rostered workforce.`});assignmentValid=false;}
     else {const unavailable=employeeUnavailable(employee,a.date,data);if(unavailable){issues.push({severity:'HARD',code:'UNAVAILABLE_ASSIGNMENT',date:a.date,employeeId:a.employeeId,message:`${employee.name} is assigned despite ${unavailable.toLowerCase().replace('_',' ')}.`});assignmentValid=false;}}
     const bundle=bundles.get(a.bundleId),brand=brands.get(a.brandId);
     if(!monthSet.has(a.date)){issues.push({severity:'HARD',code:'OUT_OF_MONTH_ASSIGNMENT',date:a.date,employeeId:a.employeeId,message:`Assignment is outside the selected roster month.`});assignmentValid=false;}
-    if(!bundle||!brand||bundle.brandId!==a.brandId||!Array.isArray(a.processIds)||!a.processIds.length||!a.processIds.every(p=>bundle.processIds.includes(p)&&data.eligibility.some(e=>e.employeeId===a.employeeId&&e.bundleId===a.bundleId&&e.processId===p))){issues.push({severity:'HARD',code:'INELIGIBLE_ASSIGNMENT',date:a.date,employeeId:a.employeeId,message:`Employee is not eligible for every process in this assignment.`});assignmentValid=false;}
-    else {const active=getDemand(bundle,brand,a.date,data,overrideMap).activeProcesses;if(!a.processIds.every(p=>active.includes(p))){issues.push({severity:'HARD',code:'CLOSED_PROCESS_ASSIGNMENT',date:a.date,employeeId:a.employeeId,message:`Assignment includes a process that is not operating on this date.`});assignmentValid=false;}}
+    if(!bundle||!brand||bundle.brandId!==a.brandId||!Array.isArray(a.processIds)||!a.processIds.length||!a.processIds.every(p=>bundle.processIds.includes(p)&&data.eligibility.some(e=>e.employeeId===a.employeeId&&e.bundleId===a.bundleId&&e.processId===p))){
+      issues.push({severity:'HARD',code:'INELIGIBLE_ASSIGNMENT',date:a.date,employeeId:a.employeeId,message:`Employee is not eligible for every process in this assignment.`});assignmentValid=false;
+    } else if(!brand.isActive){
+      issues.push({severity:'HARD',code:'INACTIVE_BRAND_ASSIGNMENT',date:a.date,employeeId:a.employeeId,brandId:a.brandId,message:`Assignments cannot be made to an inactive brand.`});assignmentValid=false;
+    } else {
+      const active=getDemand(bundle,brand,a.date,data,overrideMap).activeProcesses;
+      const assigned=[...new Set(a.processIds)].sort(),required=[...active].sort();
+      if(assigned.length!==a.processIds.length){
+        issues.push({severity:'HARD',code:'DUPLICATE_PROCESS_ASSIGNMENT',date:a.date,employeeId:a.employeeId,bundleId:a.bundleId,message:`An assignment cannot list the same process more than once.`});assignmentValid=false;
+      } else if(!a.processIds.every(p=>active.includes(p))){
+        issues.push({severity:'HARD',code:'CLOSED_PROCESS_ASSIGNMENT',date:a.date,employeeId:a.employeeId,message:`Assignment includes a process that is not operating on this date.`});assignmentValid=false;
+      } else if(assigned.length!==required.length||assigned.some((p,index)=>p!==required[index])){
+        issues.push({severity:'HARD',code:'INCOMPLETE_BUNDLE_ASSIGNMENT',date:a.date,employeeId:a.employeeId,bundleId:a.bundleId,message:`A bundle assignment must cover every active process in that bundle.`});assignmentValid=false;
+      }
+    }
     // Invalid assignments must not count toward service coverage. This is critical
     // for change-impact previews and replacement recommendations after an absence.
     if(assignmentValid)for(const p of a.processIds){const k=`${a.date}|${a.bundleId}|${p}`;coverage.set(k,(coverage.get(k)||0)+1);}

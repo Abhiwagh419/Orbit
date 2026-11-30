@@ -6,7 +6,7 @@
 - [ ] Confirm `workspace_state.revision` exists and `save_workspace_state(jsonb,bigint)` is present.
 - [ ] Confirm `.env.local` contains only the Supabase project URL and publishable/anon key; never use a service-role/secret key in the browser.
 - [ ] Run `npm ci`, `npm test`, `npm run build` and `npm run dev` using Node.js 20.19+ or 22.12+. The production build must be verified locally before deployment.
-- [ ] Confirm all automated tests pass (current source suite: 32 tests) and the production build creates `dist/`.
+- [ ] Confirm all automated tests pass (current source suite: 37 tests) and the production build creates `dist/`.
 - [ ] Test Manager login, invalid password, refresh/session restore and logout.
 - [ ] Test employee/brand/process changes, roster generation, date-specific demand exceptions, manual assignment validation, absence impact and replacement.
 - [ ] Open the same workspace in two browser sessions. Save a change in session A, then attempt a change in stale session B. Session B must show a conflict and must not overwrite A. Reload B and verify it hydrates A's latest data.

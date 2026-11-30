@@ -33,7 +33,7 @@ Last updated: 30 November 2026.
 
 ## Checks performed for this package
 
-- `npm test`: 30 tests passed (scheduling, validation, change impact, replacement selection/application, fairness metrics, clean workspace, date validation, date-specific override scoping and persistence security contract).
+- `npm test`: 37 tests passed (scheduling, validation, change impact, replacement selection/application, fairness metrics, clean workspace, date validation, date-specific override scoping and persistence security contract).
 - `node --check src/app.js`: passed.
 - Four-strategy comparison, strategy constraint preservation, and risk classification tests: passed.
 - `node --check src/engine.js`: passed.

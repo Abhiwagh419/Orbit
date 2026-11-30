@@ -327,3 +327,44 @@ test('every strategy preserves full-shift uniqueness, availability and eligibili
     assert.equal(validation.hardCount,roster.validation.hardCount,`${strategy.id} stored findings must match independent validation`);
   }
 });
+
+test('validator rejects assignments that omit an active process from a bundle',()=>{
+  const data=fresh();
+  const roster=generateRoster({month:'2026-12',data});
+  const assignment=roster.assignments.find(a=>a.processIds.length>1);
+  assert.ok(assignment,'fixture must contain a multi-process assignment');
+  assignment.processIds=[assignment.processIds[0]];
+  const result=validateRoster(roster,data);
+  assert.ok(result.issues.some(issue=>issue.code==='INCOMPLETE_BUNDLE_ASSIGNMENT'));
+  assert.ok(result.issues.some(issue=>issue.code==='INSUFFICIENT_COVERAGE'));
+});
+
+test('validator rejects assignments to brands that have been deactivated',()=>{
+  const data=fresh();
+  const roster=generateRoster({month:'2026-12',data});
+  const assignment=roster.assignments[0];
+  data.brands.find(brand=>brand.id===assignment.brandId).isActive=false;
+  const result=validateRoster(roster,data);
+  assert.ok(result.issues.some(issue=>issue.code==='INACTIVE_BRAND_ASSIGNMENT'));
+  const affected=result.demandRows.find(row=>row.date===assignment.date&&row.bundleId===assignment.bundleId);
+  assert.equal(affected,undefined,'inactive brands must not contribute operating demand');
+});
+
+test('validator rejects assignments for employees removed from the rostered workforce',()=>{
+  const data=fresh();
+  const roster=generateRoster({month:'2026-12',data});
+  const assignment=roster.assignments[0];
+  data.employees.find(employee=>employee.id===assignment.employeeId).isRostered=false;
+  const result=validateRoster(roster,data);
+  assert.ok(result.issues.some(issue=>issue.code==='NON_ROSTERED_EMPLOYEE'));
+  assert.ok(result.issues.some(issue=>issue.code==='INSUFFICIENT_COVERAGE'));
+});
+
+test('validator rejects duplicate process identifiers inside one assignment',()=>{
+  const data=fresh();
+  const roster=generateRoster({month:'2026-12',data});
+  const assignment=roster.assignments[0];
+  assignment.processIds=[...assignment.processIds,assignment.processIds[0]];
+  const result=validateRoster(roster,data);
+  assert.ok(result.issues.some(issue=>issue.code==='DUPLICATE_PROCESS_ASSIGNMENT'));
+});

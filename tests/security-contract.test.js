@@ -21,3 +21,10 @@ test('browser persistence calls the revision-checked RPC and does not upsert sna
   assert.match(app, /cloudConflict=true/);
   assert.doesNotMatch(app, /from\('workspace_state'\)\.upsert\(/);
 });
+
+test('publishing waits for cloud persistence and restores the draft if the save fails', () => {
+  assert.match(app, /async function publish\(\)/);
+  assert.match(app, /await persistWorkspaceState\(\)/);
+  assert.match(app, /Publication was not confirmed in the cloud/);
+  assert.match(app, /state=before;\s*localStorage\.setItem\(storeKey,JSON\.stringify\(state\)\)/);
+});
