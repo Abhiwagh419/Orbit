@@ -5,6 +5,7 @@ import { supabase } from './supabase.js';
 const cloudStateId = 'primary-workspace';
 let authenticatedUser = null;
 let authenticatedProfile = null;
+let authBootstrapComplete = false;
 let cloudSaveTimer = null;
 let cloudSavePromise = Promise.resolve();
 let cloudHydrated = false;
@@ -33,6 +34,7 @@ async function establishSession(session){
   if(profile.role!=='MANAGER') throw new Error('Access denied. This Orbit workspace currently requires the MANAGER role.');
   authenticatedProfile=profile;
   await loadWorkspaceState();
+  $('#authLoading').hidden=true;
   $('#authScreen').hidden=true;
   $('.app-shell').hidden=false;
   const displayName=profile.full_name||session.user.email||'Manager';
@@ -73,21 +75,40 @@ async function signOut(){
 async function bootOrbit(){
   $('#loginForm').addEventListener('submit',signIn);
   $('#signOutButton').addEventListener('click',signOut);
+
+  // Subscribe before reading the persisted session so auth changes cannot be missed.
+  supabase.auth.onAuthStateChange((event)=>{
+    if(event==='SIGNED_OUT'){
+      authenticatedUser=null;authenticatedProfile=null;cloudHydrated=false;cloudRevision=0;cloudConflict=false;
+      $('.app-shell').hidden=true;
+      if(authBootstrapComplete){
+        $('#authLoading').hidden=true;
+        $('#authScreen').hidden=false;
+      }
+    }
+  });
+
+  // Keep the login form hidden until Supabase has finished restoring the session.
+  $('#authLoading').hidden=false;
+  $('#authScreen').hidden=true;
+  $('.app-shell').hidden=true;
   try{
     const {data,error}=await supabase.auth.getSession();
     if(error) throw error;
     if(data.session) await establishSession(data.session);
   }catch(error){
     console.error('Orbit session bootstrap failed:',error);
+    authenticatedUser=null;authenticatedProfile=null;cloudHydrated=false;cloudRevision=0;cloudConflict=false;
     setAuthMessage(error.message||'Unable to restore your session.');
     await supabase.auth.signOut().catch(()=>{});
-  }
-  supabase.auth.onAuthStateChange((event,session)=>{
-    if(event==='SIGNED_OUT'){
-      authenticatedUser=null;authenticatedProfile=null;cloudHydrated=false;cloudRevision=0;cloudConflict=false;
-      $('.app-shell').hidden=true;$('#authScreen').hidden=false;
+  }finally{
+    authBootstrapComplete=true;
+    $('#authLoading').hidden=true;
+    if(!authenticatedUser){
+      $('.app-shell').hidden=true;
+      $('#authScreen').hidden=false;
     }
-  });
+  }
 }
 
 const monthNow=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`};

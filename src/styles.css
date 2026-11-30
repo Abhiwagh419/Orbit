@@ -33,3 +33,7 @@
 .risk-p2{border-color:#fed7aa;background:#fffaf3}.risk-p2>b{background:#ffedd5;color:#9a3412}
 .risk-p3{border-color:#fde68a;background:#fffdf4}.risk-p3>b{background:#fef3c7;color:#92400e}
 @media(max-width:760px){.strategy-picker{width:100%;justify-content:space-between}.strategy-picker select{max-width:65%}.plan-comparison-panel .table-wrap{overflow-x:auto}}
+
+.auth-loading-card{min-height:250px}
+.auth-loading-indicator{display:flex;align-items:center;gap:9px;padding-top:18px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+.auth-loading-indicator .status-dot{flex:0 0 8px}

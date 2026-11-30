@@ -6,7 +6,16 @@
   <title>Orbit · Smart Roster</title><link rel="stylesheet" href="src/styles.css">
 </head>
 <body>
-  <section id="authScreen" class="auth-screen">
+  <section id="authLoading" class="auth-screen" aria-live="polite">
+    <div class="auth-card auth-loading-card">
+      <div class="auth-brand"><span class="brand-mark">O</span><div><strong>orbit</strong><small>WORKFORCE OPS</small></div></div>
+      <div class="auth-eyebrow">SECURE WORKSPACE ACCESS</div>
+      <h1>Restoring your session.</h1>
+      <p>Checking your secure Orbit workspace session. This usually takes just a moment.</p>
+      <div class="auth-loading-indicator"><span class="status-dot"></span> Connecting securely to Supabase</div>
+    </div>
+  </section>
+  <section id="authScreen" class="auth-screen" hidden>
     <div class="auth-card">
       <div class="auth-brand"><span class="brand-mark">O</span><div><strong>orbit</strong><small>WORKFORCE OPS</small></div></div>
       <div class="auth-eyebrow">SECURE WORKSPACE ACCESS</div>
