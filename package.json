@@ -1,0 +1,19 @@
+{
+  "name": "datastraw-smart-roster",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Smart Roster Management System assessment project",
+  "scripts": {
+    "test": "node --test",
+    "start": "node server.mjs",
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.0"
+  }
+}
