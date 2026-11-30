@@ -335,5 +335,5 @@ After that, I would move scheduling and full validation to a trusted server-side
 - **Application:** https://orbit-roster.vercel.app/
 - **GitHub:** https://github.com/Abhiwagh419/Orbit
 - **Demo video:** Add the recorded 3–5 minute video link here.
-- **LinkedIn:** Add your accessible LinkedIn profile URL here.
+- **LinkedIn:** https://www.linkedin.com/in/abhiwagh419/
 - **Approach note:** [`docs/approach-note.md`](docs/approach-note.md)
