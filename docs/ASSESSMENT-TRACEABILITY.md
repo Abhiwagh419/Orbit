@@ -14,7 +14,7 @@ This matrix maps the supplied assessment PDF to the current implementation. It d
 | Date-specific minimum staffing | Coverage view supports a one-date process exception for operating status and/or minimum staff | Implemented in this package; exception is scoped to its bundle/process |
 | Weekly offs, leave, comp-off and availability | Employee weekday off plus dated LEAVE, UNAVAILABLE and COMP_OFF records | Implemented; weekly off is fixed by weekday, not automatically optimized |
 | Employee preferences | No preference model or preference scoring | Not implemented; mandatory constraints take precedence |
-| Monthly roster generation | Select month; deterministic daily matching; handles month lengths and leap years | Implemented; not a global month-wide optimizer |
+| Monthly roster generation | Select month; month-wide min-cost maximum-flow; handles month lengths and leap years | Implemented for encoded coverage/fairness/eligibility objective; weekly-off weekdays remain configured inputs |
 | Company, pod, brand, process and employee views | Monthly roster filters and operational views | Implemented |
 | Detect unavailable/overlapping/ineligible assignments | Independent validator checks eligibility, availability, duplicate employee/date assignments and coverage | Implemented for the single full-shift model; multiple shift compatibility is not modelled |
 | Explain insufficient staffing | Dated hard coverage findings with actual vs required staffing | Implemented; matching failure is not claimed as a mathematical proof of global infeasibility |

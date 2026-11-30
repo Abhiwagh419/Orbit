@@ -67,10 +67,10 @@ See `docs/SUPABASE-SETUP.md` for setup and security limitations. Apply migration
 1. Enumerates every date in the selected month.
 2. Calculates operating demand independently for each process using its calendar and public holidays.
 3. Groups compatible processes into staffing bundles. Shared bundle demand uses the maximum active process requirement; independently staffed work must use separate bundles.
-4. Expands bundle demand into slots and removes employees who are not active, rostered, available or eligible for every active process in that bundle.
-5. Uses deterministic augmenting-path bipartite matching to maximize the number of filled slots for each day.
-6. Reports remaining slots as coverage gaps; it does not claim a proof of global infeasibility.
-7. Runs an independent validator that recomputes demand from configuration instead of trusting cached generator demand.
+4. Expands the entire month's bundle demand into staffing slots and removes employees who are not active, rostered, available or eligible for every active process in that bundle.
+5. Solves a month-wide min-cost maximum-flow network. Employee-day capacity enforces one full-shift assignment per day; convex employee load-unit costs balance monthly workload.
+6. Maximum flow prioritizes coverage; encoded edge costs then optimize eligibility tier, pod affinity, configured preference and convex monthly load. Each generated plan is optimal for its explicit encoded cost model.
+7. Reports remaining slots as coverage gaps and independently validates the resulting roster by recomputing demand from configuration.
 
 ### Hard constraints enforced in the engine
 
@@ -83,12 +83,12 @@ See `docs/SUPABASE-SETUP.md` for setup and security limitations. Apply migration
 
 ## Known limitations — disclose these in the demo
 
-1. Scheduling and validation execute in the browser; there is no trusted server-side scheduling or atomic publish transaction.
+1. Scheduling and validation execute in the browser; the month-wide solver is not yet a trusted server-side scheduling service. Phase 2 provides a trusted publication boundary, but full server-side recomputation of every demand rule remains outstanding.
 2. Cloud persistence uses one Manager-protected JSONB workspace snapshot. Domain entities are not yet normalized into the relational starter tables.
 3. The activity history and published snapshots live inside that editable workspace snapshot; they are not tamper-proof audit records.
 4. The application currently supports a single Manager workspace. Pod-lead/viewer workflows and pod-scoped access are not implemented.
 5. Weekly offs are fixed per employee; the generator balances monthly assignment counts among equally eligible employees but does not optimize weekly-off placement. The fairness panel is diagnostic and does not override availability or eligibility constraints.
-6. The four plan strategies are deterministic scoring variants over the same daily matching engine; they are not four independent solver implementations. Plan comparison is heuristic and does not prove global optimality. The daily matching approach is not a globally optimal month-wide schedule. A matching failure is reported as uncovered demand, not a proof that no valid monthly plan exists. Replacement recommendations rank feasible same-day candidates but do not optimize the entire month.
+6. The four plan strategies are separate month-wide min-cost maximum-flow solves with different explicit policy weights. Each is optimal for its encoded linear cost model; the UI's recommendation among the four is a policy-weighted comparison, not proof of a universally best business roster. Unfilled demand means no additional slot can be matched under the current hard constraints and configured eligibility/availability model. Replacement recommendations still rank feasible same-day candidates rather than re-solving the whole month.
 7. All sample employees use one General shift (10:00–19:00 IST); shift compatibility is not yet configurable.
 8. Comp-off is represented as an unavailable date; accrual and balance accounting are not implemented.
 9. Bundle compatibility is a Manager-configured business assumption. Incorrectly grouping independently staffed processes can understate demand.

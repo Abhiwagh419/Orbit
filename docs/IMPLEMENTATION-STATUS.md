@@ -4,7 +4,7 @@ Last updated: 30 November 2026.
 
 | Capability | Status | Evidence / qualification |
 |---|---|---|
-| Monthly deterministic roster generation | Implemented | Daily augmenting-path matching; monthly assignment-load balancing among equally eligible employees |
+| Month-wide roster generation | Implemented | Min-cost maximum-flow over all monthly staffing slots; employee/date capacity enforces one full shift per day; convex load-unit costs balance monthly assignments |
 | Independent demand/assignment validator | Implemented | Recomputes demand from configuration; rejects empty workspaces and checks assignment constraints |
 | Calendar, leave, weekly-off and comp-off handling | Implemented with stated assumptions | Fixed weekday off; comp-off is a dated absence; per-date process operating/minimum-staff overrides are supported |
 | Single and multi-resource bundle staffing | Implemented with business assumption | Bundle membership must represent concurrently shareable work |
@@ -13,7 +13,7 @@ Last updated: 30 November 2026.
 | Change-impact preview | Implemented | Simulates an absence without mutating live state and identifies affected assignments, new findings and candidate replacements |
 | Apply replacement to a draft | Implemented | Removes unavailable assignment, adds feasible replacement and revalidates the complete draft |
 | Monthly workload fairness metrics | Implemented | Average, minimum, maximum, range and standard deviation; diagnostic, not a hard scheduling rule |
-| Multi-strategy plan comparison | Implemented as heuristic variants | Four deterministic candidate plans are independently validated and compared by coverage, workload dispersion, cross-pod and relief use; not globally optimal and not four independent solvers |
+| Multi-strategy plan comparison | Implemented | Four month-wide min-cost maximum-flow solves use different policy weights; each is optimal for its encoded linear cost model; recommendation across policy variants is a weighted comparison, not a universal business optimum |
 | Operational risk classification | Implemented | Uncovered slots are ranked P1 (zero coverage), P2 (under 50% coverage), P3 (50%+ coverage); thresholds are configurable business policy, not a formal SLA |
 | Employee, brand, pod, process and eligibility configuration | Implemented | Browser domain model persisted through workspace snapshot |
 | Explicit assessment demo loading | Implemented | New workspaces start empty; Manager can load or clear the fictional assessment dataset |
@@ -28,15 +28,15 @@ Last updated: 30 November 2026.
 | Live normalized persistence / repository cutover | Not implemented | Browser still reads/writes the JSONB workspace snapshot; no production data has been migrated |
 | Multi-tenant / pod-scoped access | Partial foundation | Phase 3 adds pod-scoped RLS to normalized tables; current JSONB workspace and browser UI intentionally remain Manager-only until repository cutover |
 | Tamper-proof audit history | Partial | Publication and server-mediated normalized audit writes are append-only; legacy activity history remains in editable JSONB snapshot |
-| Global month-wide optimization | Not implemented | Deterministic daily matching; does not prove global optimality or infeasibility |
+| Global month-wide optimization | Implemented for encoded objective | Maximum coverage, employee/day uniqueness, eligibility/pod/preference costs and convex monthly load are solved jointly; unmodelled business objectives and automatic weekly-off placement remain out of scope |
 | Automatic weekly-off optimization | Not implemented | Weekly-off weekdays remain configured by Manager; fairness report measures assignments only |
 | Public deployment and GitHub repository | Requires user action | Must be completed and verified using the user's accounts |
 
 ## Checks performed for this package
 
-- `npm test`: 49 tests passed, including scheduling, validation, change-impact, replacement, fairness, persistence, publication, normalized-schema, role-scope and audit-governance contract tests.
+- `npm test`: 50 tests passed, including scheduling, validation, change-impact, replacement, fairness, persistence, publication, normalized-schema, role-scope and audit-governance contract tests.
 - `node --check src/app.js`: passed.
-- Four-strategy comparison, strategy constraint preservation, and risk classification tests: passed.
+- Month-wide min-cost maximum-flow, four strategy objective, strategy constraint preservation, deterministic output and risk classification tests: passed.
 - `node --check server.mjs`: passed.
 - Migrations 004–006 were reviewed and covered by static contract tests; none was executed against the user's live Supabase project in this environment.
 - `npm ci` did not complete in this isolated environment; `npm run build` could not run because Vite was unavailable. Re-run install and build in the project environment before deployment.
@@ -66,3 +66,11 @@ The roster page now opens in a weekly-first schedule view to avoid compressing a
 - `rosters.pod_id` is introduced so new normalized roster versions can be scoped explicitly. Existing NULL-scoped versions remain Manager-only.
 - **Important rollout boundary:** `workspace_state` remains Manager-only and the current browser app still uses that global JSONB snapshot. The UI therefore continues to admit Managers only. Pod Lead/Viewer login must not be enabled until the normalized repository cutover replaces snapshot reads/writes with pod-scoped relational operations.
 - Migration 006 has static contract tests only; it has not been executed against the live Supabase project. RLS behavior and grants require live role-based verification before enabling non-Manager accounts.
+
+## Phase 4 — month-wide scheduling optimization
+
+- Replaced day-by-day greedy matching with a month-wide min-cost maximum-flow network. The graph represents every demand slot across the selected month, employee/date capacity, and convex employee monthly-load units.
+- The flow maximizes filled slots first. Among maximum-coverage solutions, encoded costs express eligibility tier, same-pod preference, optional employee preference and progressively increasing marginal monthly workload.
+- Added explicit solver metadata to each generated roster: algorithm, requested/filled/unfilled slots, objective cost and optimality scope. Four strategy variants solve the same monthly constraint graph with different cost weights.
+- Each plan is optimal for its encoded linear cost model. Comparing the four plans remains a policy-weighted recommendation, not a proof of a universally best schedule. Fixed weekly-off rules remain hard constraints; automatic weekly-off placement is not part of this phase.
+- The solver still runs in the browser. Trusted server-side generation and complete server-side recomputation remain future work.

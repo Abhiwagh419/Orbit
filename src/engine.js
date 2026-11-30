@@ -48,80 +48,109 @@ function employeeUnavailable(employee,date,data){
   if(absence)return absence.type;
   return null;
 }
-function candidateRank(employee,slot,data,monthlyLoad,strategy='BALANCED_SLA'){
-  const tiers=data.eligibility
-    .filter(e=>e.employeeId===employee.id&&e.bundleId===slot.bundle.id&&slot.activeProcesses.includes(e.processId))
-    .map(e=>e.tier);
-  if(!tiers.length)return Number.POSITIVE_INFINITY;
-  const tier=tiers.includes('PRIMARY')?0:tiers.includes('BACKUP')?1:2;
-  // Strategies only rank candidates after hard eligibility/availability filtering.
-  // They never trade a hard constraint for a softer objective.
-  const load=monthlyLoad.get(employee.id)??0;
-  const samePod=employee.podId===slot.brand.podId;
-  const preferred=(employee.preferredBundleIds||[]).includes(slot.bundle.id)||(employee.preferredBrandIds||[]).includes(slot.brand.id);
-  const stableId=employee.id.split('-').at(-1).replace(/\D/g,'');
-  const tie=(Number(stableId)||0)/100000;
-  if(strategy==='FAIRNESS_FIRST') return load*10000+tier*100+(!samePod?10:0)+tie;
-  if(strategy==='PREFERENCE_FIRST') return (preferred?0:1)*100000+tier*1000+load*10+(!samePod?1:0)+tie;
-  if(strategy==='LOWEST_RISK') return tier*100000+(!samePod?10000:0)+load*100+tie;
-  return tier*100000+load*100+(!samePod?10:0)+tie;
+function addFlowEdge(graph,from,to,capacity,cost){
+  const forward={to,rev:graph[to].length,cap:capacity,cost,initialCap:capacity};
+  const reverse={to:from,rev:graph[from].length,cap:0,cost:-cost,initialCap:0};
+  graph[from].push(forward);graph[to].push(reverse);return forward;
 }
-function maximumMatching(slots,candidates){
-  const order=slots.map((slot,i)=>({slot,i,choices:candidates[i]})).sort((a,b)=>a.choices.length-b.choices.length||b.slot.priority-a.slot.priority);
-  const employeeToSlot=new Map(),slotToEmployee=new Map();
-  function augment(item,seen){
-    for(const employee of item.choices){
-      if(seen.has(employee.id))continue; seen.add(employee.id);
-      const previous=employeeToSlot.get(employee.id);
-      if(!previous||augment(previous,seen)){
-        employeeToSlot.set(employee.id,item);slotToEmployee.set(item.i,employee);return true;
+
+/**
+ * Month-wide min-cost maximum-flow assignment.
+ * Flow maximizes filled staffing slots first. Among maximum-coverage plans,
+ * it minimizes eligibility/pod/preference penalties and convex monthly load.
+ * Employee-day capacity enforces one full-shift assignment per person per day.
+ */
+function optimizeMonthAssignments(slots,employees,data,strategy){
+  if(!slots.length||!employees.length)return {matches:[],flow:0,cost:0};
+  const candidatesByDay=new Map();
+  for(const slot of slots){let ids=candidatesByDay.get(slot.date);if(!ids){ids=new Set();candidatesByDay.set(slot.date,ids);}for(const employee of slot.candidates)ids.add(employee.id);}
+  const employeeDays=[];
+  for(const [date,ids] of candidatesByDay)for(const employee of employees)if(ids.has(employee.id))employeeDays.push({date,employee});
+  const employeeDayIndex=new Map(employeeDays.map((item,index)=>[`${item.date}|${item.employee.id}`,index]));
+  const maxLoad=Math.min(slots.length,new Set(slots.map(slot=>slot.date)).size);
+  const source=0,slotStart=1,dayInStart=slotStart+slots.length,dayOutStart=dayInStart+employeeDays.length,unitStart=dayOutStart+employeeDays.length;
+  const unitCount=employees.length*maxLoad,sink=unitStart+unitCount,nodeCount=sink+1;
+  const graph=Array.from({length:nodeCount},()=>[]),unitNode=(employeeIndex,unit)=>unitStart+employeeIndex*maxLoad+unit;
+  const employeeIndex=new Map(employees.map((employee,index)=>[employee.id,index]));
+  const candidateEdges=[];
+  slots.forEach((slot,index)=>{
+    const slotNode=slotStart+index;addFlowEdge(graph,source,slotNode,1,0);
+    for(const employee of slot.candidates){
+      const dayIndex=employeeDayIndex.get(`${slot.date}|${employee.id}`);if(dayIndex===undefined)continue;
+      const tiers=slot.activeProcesses.map(pid=>data.eligibility.find(e=>e.employeeId===employee.id&&e.bundleId===slot.bundle.id&&e.processId===pid)?.tier??'RELIEF');
+      const tier=tiers.includes('PRIMARY')?0:tiers.includes('BACKUP')?1:2;
+      const samePod=employee.podId===slot.brand.podId;
+      const preferred=(employee.preferredBundleIds||[]).includes(slot.bundle.id)||(employee.preferredBrandIds||[]).includes(slot.brand.id);
+      let penalty;
+      if(strategy==='LOWEST_RISK')penalty=tier*100000+(!samePod?10000:0)+(!preferred?100:0);
+      else if(strategy==='PREFERENCE_FIRST')penalty=(!preferred?100000:0)+tier*10000+(!samePod?100:0);
+      else if(strategy==='FAIRNESS_FIRST')penalty=tier*1000+(!samePod?100:0)+(!preferred?10:0);
+      else penalty=tier*100000+(!samePod?10000:0)+(!preferred?100:0);
+      const edge=addFlowEdge(graph,slotNode,dayInStart+dayIndex,1,penalty+((employeeIndex.get(employee.id)||0)%97));
+      candidateEdges.push({edge,slotIndex:index,employee});
+    }
+  });
+  employeeDays.forEach((item,index)=>{
+    addFlowEdge(graph,dayInStart+index,dayOutStart+index,1,0);
+    const eIndex=employeeIndex.get(item.employee.id);
+    for(let unit=0;unit<maxLoad;unit++)addFlowEdge(graph,dayOutStart+index,unitNode(eIndex,unit),1,0);
+  });
+  employees.forEach((employee,eIndex)=>{
+    for(let unit=0;unit<maxLoad;unit++)addFlowEdge(graph,unitNode(eIndex,unit),sink,1,unit*250);
+  });
+
+  // Successive shortest augmenting paths with Johnson potentials and a binary
+  // heap. All initial forward costs are non-negative; potentials keep reverse
+  // residual edges non-negative after each augmentation.
+  const potential=Array(nodeCount).fill(0);let flow=0,totalCost=0;
+  const push=(heap,item)=>{heap.push(item);let i=heap.length-1;while(i>0){const parent=(i-1)>>1;if(heap[parent][0]<=item[0])break;heap[i]=heap[parent];i=parent;}heap[i]=item;};
+  const pop=heap=>{const root=heap[0],last=heap.pop();if(heap.length){let i=0;while(true){let child=i*2+1;if(child>=heap.length)break;if(child+1<heap.length&&heap[child+1][0]<heap[child][0])child++;if(heap[child][0]>=last[0])break;heap[i]=heap[child];i=child;}heap[i]=last;}return root;};
+  while(true){
+    const dist=Array(nodeCount).fill(Infinity),prevNode=Array(nodeCount).fill(-1),prevEdge=Array(nodeCount).fill(-1),heap=[];
+    dist[source]=0;push(heap,[0,source]);
+    while(heap.length){
+      const [distance,node]=pop(heap);if(distance!==dist[node])continue;if(node===sink)break;
+      for(let edgeIndex=0;edgeIndex<graph[node].length;edgeIndex++){
+        const edge=graph[node][edgeIndex];if(edge.cap<=0)continue;
+        const next=distance+edge.cost+potential[node]-potential[edge.to];
+        if(next<dist[edge.to]){dist[edge.to]=next;prevNode[edge.to]=node;prevEdge[edge.to]=edgeIndex;push(heap,[next,edge.to]);}
       }
     }
-    return false;
+    if(!Number.isFinite(dist[sink]))break;
+    for(let node=0;node<nodeCount;node++)if(Number.isFinite(dist[node]))potential[node]+=dist[node];
+    for(let node=sink;node!==source;node=prevNode[node]){const edge=graph[prevNode[node]][prevEdge[node]];edge.cap--;graph[node][edge.rev].cap++;}
+    flow++;totalCost+=potential[sink];
   }
-  for(const item of order)augment(item,new Set());
-  return slotToEmployee;
+  const matches=[];
+  for(const item of candidateEdges)if(item.edge.initialCap===1&&item.edge.cap===0)matches.push({slot:slots[item.slotIndex],employee:item.employee});
+  return {matches,flow,cost:totalCost};
 }
+
 export function generateRoster({month,data,overrides=[],strategy='BALANCED_SLA'}){
   const dates=monthDates(month),overrideMap=buildOverrideMap(overrides),assignments=[],dayMarks=[],demandRows=[],issues=[];
-  const employees=data.employees.filter(e=>e.isRostered);
-  const monthlyLoad=new Map(employees.map(e=>[e.id,0]));
-  const bundles=data.bundles.filter(b=>data.brands.some(br=>br.id===b.brandId&&br.isActive));
+  const employees=data.employees.filter(e=>e.isRostered),bundles=data.bundles.filter(b=>data.brands.some(br=>br.id===b.brandId&&br.isActive)),slots=[];
   for(const date of dates){
-    for(const employee of employees){
-      const unavailable=employeeUnavailable(employee,date,data);
-      if(unavailable)dayMarks.push({employeeId:employee.id,date,status:unavailable});
-    }
-    const slots=[];
+    for(const employee of employees){const unavailable=employeeUnavailable(employee,date,data);if(unavailable)dayMarks.push({employeeId:employee.id,date,status:unavailable});}
     for(const bundle of bundles){
-      const brand=data.brands.find(b=>b.id===bundle.brandId); if(!brand)continue;
-      const {activeProcesses,demand}=getDemand(bundle,brand,date,data,overrideMap);
-      if(!demand)continue;
+      const brand=data.brands.find(b=>b.id===bundle.brandId);if(!brand)continue;
+      const {activeProcesses,demand}=getDemand(bundle,brand,date,data,overrideMap);if(!demand)continue;
       const row={date,brandId:brand.id,bundleId:bundle.id,processIds:activeProcesses,demand,assigned:0};demandRows.push(row);
-      for(let n=0;n<demand;n++)slots.push({bundle,brand,activeProcesses,slotNo:n+1,priority:demand*10+activeProcesses.length});
-    }
-    const available=employees.filter(e=>!employeeUnavailable(e,date,data));
-    const candidates=slots.map(slot=>available
-      .filter(e=>slot.activeProcesses.every(pid=>data.eligibility.some(el=>el.employeeId===e.id&&el.bundleId===slot.bundle.id&&el.processId===pid)))
-      .sort((a,b)=>candidateRank(a,slot,data,monthlyLoad,strategy)-candidateRank(b,slot,data,monthlyLoad,strategy)));
-    const matched=maximumMatching(slots,candidates);
-    for(const [slotIndex,employee] of matched){
-      const slot=slots[slotIndex];
-      assignments.push({id:`${date}:${slot.bundle.id}:${employee.id}`,date,employeeId:employee.id,brandId:slot.brand.id,bundleId:slot.bundle.id,processIds:slot.activeProcesses,slotNo:slot.slotNo,locked:false,source:'GENERATED'});
-      monthlyLoad.set(employee.id,(monthlyLoad.get(employee.id)??0)+1);
-      const row=demandRows.find(r=>r.date===date&&r.bundleId===slot.bundle.id); if(row)row.assigned++;
-    }
-    for(let i=0;i<slots.length;i++)if(!matched.has(i)){
-      const slot=slots[i],row=demandRows.find(r=>r.date===date&&r.bundleId===slot.bundle.id);
-      issues.push({severity:'HARD',code:'COVERAGE_GAP',date,brandId:slot.brand.id,bundleId:slot.bundle.id,processIds:slot.activeProcesses,message:`${slot.brand.name}: ${slot.activeProcesses.join(', ')} needs ${row?.demand??1} staff; only ${row?.assigned??0} assigned.`});
+      const candidates=employees.filter(employee=>!employeeUnavailable(employee,date,data)&&activeProcesses.every(pid=>data.eligibility.some(el=>el.employeeId===employee.id&&el.bundleId===bundle.id&&el.processId===pid)));
+      for(let n=0;n<demand;n++)slots.push({date,bundle,brand,activeProcesses,slotNo:n+1,candidates,priority:demand*10+activeProcesses.length});
     }
   }
-  // Weekly-off consistency is explicit: each rostered employee has one configured weekday off in every ISO week.
-  const roster={id:`draft-${month}`,month,status:'DRAFT',strategy,assignments,dayMarks,demandRows,issues,createdAt:new Date().toISOString(),version:1,overrides};
-  const validation=validateRoster(roster,data);
-  roster.issues=validation.issues;roster.validation=validation;roster.demandRows=validation.demandRows;
+  const optimized=optimizeMonthAssignments(slots,employees,data,strategy);
+  const demandRowByKey=new Map(demandRows.map(row=>[`${row.date}|${row.bundleId}`,row]));
+  for(const {slot,employee} of optimized.matches){
+    assignments.push({id:`${slot.date}:${slot.bundle.id}:${employee.id}`,date:slot.date,employeeId:employee.id,brandId:slot.brand.id,bundleId:slot.bundle.id,processIds:slot.activeProcesses,slotNo:slot.slotNo,locked:false,source:'GENERATED'});
+    const row=demandRowByKey.get(`${slot.date}|${slot.bundle.id}`);if(row)row.assigned++;
+  }
+  for(const row of demandRows)if(row.assigned<row.demand)issues.push({severity:'HARD',code:'COVERAGE_GAP',date:row.date,brandId:row.brandId,bundleId:row.bundleId,processIds:row.processIds,message:`${data.brands.find(brand=>brand.id===row.brandId)?.name??row.brandId}: ${row.processIds.join(', ')} needs ${row.demand} staff; only ${row.assigned} assigned.`});
+  const roster={id:`draft-${month}`,month,status:'DRAFT',strategy,assignments,dayMarks,demandRows,issues,createdAt:new Date().toISOString(),version:1,overrides,optimization:{algorithm:'MONTH_WIDE_MIN_COST_MAX_FLOW',objective:'MAXIMUM_COVERAGE_THEN_ELIGIBILITY_RISK_AND_CONVEX_MONTHLY_LOAD',filledSlots:optimized.flow,requestedSlots:slots.length,unfilledSlots:slots.length-optimized.flow,objectiveCost:optimized.cost,optimality:'OPTIMAL_FOR_ENCODED_LINEAR_COST_MODEL'}};
+  const validation=validateRoster(roster,data);roster.issues=validation.issues;roster.validation=validation;roster.demandRows=validation.demandRows;
   return roster;
 }
+
 export function validateRoster(roster,data){
   const issues=[],employees=new Map(data.employees.map(e=>[e.id,e])),brands=new Map(data.brands.map(b=>[b.id,b])),bundles=new Map(data.bundles.map(b=>[b.id,b])),overrideMap=buildOverrideMap(roster.overrides||[]),monthSet=new Set(monthDates(roster.month));
   if(!data.employees.some(employee=>employee.isRostered))issues.push({severity:'HARD',code:'EMPTY_WORKFORCE',message:'Add at least one rostered employee before validating or publishing.'});
@@ -322,7 +351,7 @@ export function compareRosterPlans({month,data,overrides=[]}){
     const metrics=planMetrics(roster,data);
     return {...strategy,roster,metrics,score:strategyScore(strategy.id,metrics)};
   }).sort((a,b)=>a.score-b.score||a.id.localeCompare(b.id));
-  return {plans,bestPlanId:plans[0]?.id??null,method:'Deterministic multi-strategy heuristic; hard constraints are validated independently.',optimality:'NOT_PROVEN'};
+  return {plans,bestPlanId:plans[0]?.id??null,method:'Four deterministic month-wide min-cost maximum-flow solves with independently validated outputs; recommendation compares policy-weighted metrics.',optimality:'OPTIMAL_PER_ENCODED_COST_MODEL'};
 }
 
 /** Convert raw validation findings into operationally understandable risk levels. */

@@ -6,9 +6,9 @@ This is a constraint-based workforce scheduling problem, not a calendar-renderin
 
 ## Scheduling approach
 
-The generator expands each operating process bundle's demand into daily staffing slots and applies deterministic bipartite matching. Slots with fewer eligible candidates are considered first; augmenting paths seek a maximum-cardinality assignment for that date. An employee can receive at most one full-shift assignment per day. A separate validator recomputes operating demand from configuration and checks availability, eligibility, assignment uniqueness, calendar state and coverage.
+The generator expands the selected month's operating bundle demand into staffing slots and solves a min-cost maximum-flow network across the entire month. Each employee/date pair has a capacity of one, preventing double-booking. Employee monthly load is represented by convex-cost capacity units, so later assignments to the same employee carry progressively higher marginal cost. Candidate edge costs encode eligibility tier, pod affinity and optional employee preference.
 
-The generator reports uncovered demand. It does not claim a proof of global infeasibility, because weekly-off placement is not jointly optimized across the month.
+The solver first maximizes the number of filled slots, then minimizes the encoded costs. It is optimal for that explicit network objective, not for every possible business preference or unmodelled rule. Remaining unfilled slots indicate that the current eligibility/availability graph cannot support more assignments. A separate validator independently recomputes operating demand and checks availability, eligibility, assignment uniqueness, calendar state and coverage.
 
 ## Business assumptions
 
@@ -26,4 +26,4 @@ The manager maintains eligibility, calendar rules, baseline staffing requirement
 
 Implemented: browser application, deterministic generator, independent validator, roster and coverage views, manual assignment changes, master-data configuration, Supabase email/password authentication, Manager-role authorization, persisted sessions, manager-RLS-protected JSONB workspace snapshot with revision-checked RPC writes, date-specific process demand overrides, CSV export and automated tests.
 
-Not implemented: normalized writes to every relational domain table, server-side scheduling and atomic publication, automatic merge of concurrent edits, normalized entity persistence, server-side scheduling/atomic publication, pod-scoped permissions, tamper-proof database audit history, global weekly-off optimization, and verified public deployment. The workspace snapshot migration must be applied and live authentication/persistence must be tested in the submitter's Supabase project.
+Not implemented: normalized writes to every relational domain table, trusted server-side roster generation and full server-side demand recomputation, automatic merge of concurrent edits, normalized entity persistence, production-enabled Pod Lead/Viewer UI, global weekly-off placement optimization, and verified public deployment. The workspace snapshot migration must be applied and live authentication/persistence must be tested in the submitter's Supabase project.

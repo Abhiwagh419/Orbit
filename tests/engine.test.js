@@ -272,7 +272,9 @@ test('four scheduling strategies return independently validated comparable plans
   const result=compareRosterPlans({month:'2026-12',data});
   assert.equal(getSchedulingStrategies().length,4);
   assert.equal(result.plans.length,4);
-  assert.equal(result.optimality,'NOT_PROVEN');
+  assert.equal(result.optimality,'OPTIMAL_PER_ENCODED_COST_MODEL');
+  assert.ok(result.plans.every(plan=>plan.roster.optimization.algorithm==='MONTH_WIDE_MIN_COST_MAX_FLOW'));
+  assert.ok(result.plans.every(plan=>plan.roster.optimization.filledSlots+plan.roster.optimization.unfilledSlots===plan.roster.optimization.requestedSlots));
   assert.ok(result.plans.every(plan=>plan.roster.validation.hardCount===0));
   assert.ok(result.plans.every(plan=>plan.metrics.coverageRate===1));
   assert.ok(result.plans.some(plan=>plan.id==='FAIRNESS_FIRST'));
@@ -367,4 +369,16 @@ test('validator rejects duplicate process identifiers inside one assignment',()=
   assignment.processIds=[...assignment.processIds,assignment.processIds[0]];
   const result=validateRoster(roster,data);
   assert.ok(result.issues.some(issue=>issue.code==='DUPLICATE_PROCESS_ASSIGNMENT'));
+});
+
+
+test('month-wide optimizer maximizes coverage and reports its solved objective',()=>{
+  const data=replacementFixture();
+  data.employees[0].weeklyOffDay=0;data.employees[1].weeklyOffDay=0;data.employees[2].weeklyOffDay=0;
+  const roster=generateRoster({month:'2026-12',data});
+  assert.equal(roster.optimization.algorithm,'MONTH_WIDE_MIN_COST_MAX_FLOW');
+  assert.equal(roster.optimization.filledSlots,roster.assignments.length);
+  assert.equal(roster.optimization.unfilledSlots,4,'all three employees have Sunday weekly-off rules, leaving four Sundays uncovered');
+  assert.equal(roster.optimization.optimality,'OPTIMAL_FOR_ENCODED_LINEAR_COST_MODEL');
+  assert.equal(validateRoster(roster,data).hardCount,4,'the four Sunday demand rows remain validly reported as uncovered');
 });
