@@ -91,3 +91,35 @@ test('frontend uses the dedicated publication RPC instead of generic snapshot sa
   assert.match(app, /rpc\('publish_workspace_state'/);
   assert.match(app, /p_expected_revision:cloudRevision/);
 });
+
+const governanceMigration = await readFile(new URL('../supabase/migrations/006_role_scope_and_audit_governance.sql', import.meta.url), 'utf8');
+
+test('role governance defines explicit Manager, Pod Lead, and Viewer pod scope', () => {
+  assert.match(governanceMigration, /create or replace function public\.current_pod_id\(\)/i);
+  assert.match(governanceMigration, /create or replace function public\.is_pod_lead\(\)/i);
+  assert.match(governanceMigration, /create or replace function public\.can_access_pod\(p_pod_id uuid\)/i);
+  for (const table of ['pods','employees','brands','processes','absences','rosters','roster_assignments','work_bundles','bundle_processes','bundle_eligibility']) {
+    assert.match(governanceMigration, new RegExp(`create policy .* on public\\.${table} for select`, 'i'));
+  }
+});
+
+test('pod roles cannot read the global snapshot or mutate normalized master data', () => {
+  assert.match(governanceMigration, /snapshot boundary: only Managers can read\/write/i);
+  assert.match(governanceMigration, /save_workspace_state and publish_workspace_state continue to enforce MANAGER_ROLE_REQUIRED/i);
+  assert.match(governanceMigration, /create policy work_bundles_manager_write on public\.work_bundles for all/i);
+  assert.match(governanceMigration, /create policy bundle_eligibility_manager_write on public\.bundle_eligibility for all/i);
+});
+
+test('audit writes are server-mediated, pod-scoped, and append-only', () => {
+  assert.match(governanceMigration, /create or replace function public\.record_audit_event\(/i);
+  assert.match(governanceMigration, /POD_LEAD_SCOPE_REQUIRED/);
+  assert.match(governanceMigration, /revoke insert, update, delete on public\.audit_events from authenticated/i);
+  assert.match(governanceMigration, /grant execute on function public\.record_audit_event\(text,text,text,jsonb,uuid\) to authenticated/i);
+});
+
+test('Pod Leads can edit only own-pod draft rosters while publication remains Manager-only', () => {
+  assert.match(governanceMigration, /create policy rosters_scoped_draft_write on public\.rosters for all/i);
+  assert.match(governanceMigration, /pod_id = public\.current_pod_id\(\) and status = 'DRAFT'/i);
+  assert.match(governanceMigration, /create policy assignments_scoped_draft_write on public\.roster_assignments for all/i);
+  assert.match(publicationMigration, /not public\.is_manager\(\)/i);
+});

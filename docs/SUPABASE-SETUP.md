@@ -4,7 +4,7 @@ Orbit uses Supabase Auth for manager sign-in and a manager-RLS-protected `worksp
 
 ## Existing project bootstrap
 
-The base relational schema is `supabase/schema.sql`. Workspace persistence and security migrations are `supabase/migrations/001_workspace_state.sql`, `002_manager_policy_hardening.sql`, `003_workspace_concurrency.sql`, and `004_normalized_operational_foundation.sql`.
+The base relational schema is `supabase/schema.sql`. Workspace persistence and security migrations are `supabase/migrations/001_workspace_state.sql`, `002_manager_policy_hardening.sql`, `003_workspace_concurrency.sql`, `004_normalized_operational_foundation.sql`, `005_server_side_publication.sql`, and `006_role_scope_and_audit_governance.sql`.
 
 If the base schema has already been applied and the Manager profile exists:
 
@@ -15,10 +15,11 @@ If the base schema has already been applied and the Manager profile exists:
 5. Run `supabase/migrations/003_workspace_concurrency.sql` to enable revision-checked cloud saves. This migration is required by the current app version.
 6. Run migration `004_normalized_operational_foundation.sql` to add the normalized operational schema.
 7. Run migration `005_server_side_publication.sql` to install the trusted publication RPC and published-roster immutability guard.
-8. Confirm `workspace_state` has a `revision` column and both `save_workspace_state` and `publish_workspace_state` are listed under **Database → Functions**.
-7. Confirm the Manager account exists in **Authentication → Users** and has a matching `public.profiles` row with `role = 'MANAGER'`.
+8. Run migration `006_role_scope_and_audit_governance.sql` to establish pod-scoped normalized-data policies and trusted audit writes.
+9. Confirm the Manager account exists in **Authentication → Users** and has a matching `public.profiles` row with `role = 'MANAGER'`.
+10. Confirm `workspace_state` has a `revision` column and `save_workspace_state`, `publish_workspace_state`, and `record_audit_event` are listed under **Database → Functions**.
 
-For the already-configured Orbit project that has migrations 001, 002 and 003 applied, run migrations **004 and then 005**, once each. Do not rerun migrations 001/002/003 or the base schema on a populated project; the base schema creates enum types and tables that may already exist.
+For the already-configured Orbit project that has migrations 001, 002 and 003 applied, run migrations **004, 005, and 006**, in that order, once each. Do not rerun migrations 001/002/003 or the base schema on a populated project; the base schema creates enum types and tables that may already exist.
 
 ## Frontend environment
 
@@ -68,3 +69,11 @@ Phase 1 now adds the normalized schema foundation but does not yet migrate live 
 ## Phase 2 migration
 
 After the Phase 1 migration 004 is installed, run `supabase/migrations/005_server_side_publication.sql` once in the Supabase SQL Editor. It replaces the normal snapshot-save function with an additional published-roster immutability guard and adds the manager-only `publish_workspace_state(jsonb,bigint)` RPC. Do not expose the Supabase service-role key in the browser. The migration is additive and does not remove `workspace_state`.
+
+### Phase 3 — role governance migration
+
+After migrations 001–005, run `supabase/migrations/006_role_scope_and_audit_governance.sql`.
+
+Provision roles through `public.profiles` as a trusted Manager/admin operation. A Pod Lead profile must have its `pod_id` set to the pod it owns; a Viewer profile must have its `pod_id` set to the pod it may inspect. Do not grant these accounts access to the current browser app yet: the active `workspace_state` snapshot and current frontend remain Manager-only until the normalized repository cutover. Existing roster versions with `pod_id IS NULL` are intentionally Manager-only.
+
+Audit writes for Pod Leads must use `public.record_audit_event(action, entity_type, entity_id, details, pod_id)`; direct table inserts are revoked. Viewers cannot write audit events. Verify policies using separate Manager, Pod Lead, and Viewer test accounts in a non-production Supabase environment before rollout.

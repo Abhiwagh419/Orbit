@@ -2,7 +2,7 @@
 
 A browser-based monthly workforce roster planner created for the Datastraw Technologies Full Stack AI Developer Intern assessment.
 
-> **Delivery status:** Orbit includes Supabase email/password authentication, Manager-role authorization, persisted sessions, and revision-checked cloud snapshot persistence. Apply migrations `001_workspace_state.sql`, `002_manager_policy_hardening.sql`, `003_workspace_concurrency.sql`, `004_normalized_operational_foundation.sql`, and `005_server_side_publication.sql` after the base schema. The app still stores its active workspace as a JSONB snapshot; migration 004 establishes normalized tables but does not yet switch the repository. Phase 2 adds a manager-only database publication RPC with independent assignment-conflict checks, optimistic revision control, an atomic audit event, and published-roster immutability. Full server-side recomputation of calendar demand/coverage and live database verification remain outstanding.
+> **Delivery status:** Orbit includes Supabase email/password authentication, Manager-role authorization, persisted sessions, and revision-checked cloud snapshot persistence. Apply migrations `001_workspace_state.sql`, `002_manager_policy_hardening.sql`, `003_workspace_concurrency.sql`, `004_normalized_operational_foundation.sql`, `005_server_side_publication.sql`, and `006_role_scope_and_audit_governance.sql` after the base schema. The app still stores its active workspace as a JSONB snapshot; migration 004 establishes normalized tables but does not yet switch the repository. Phase 2 adds a manager-only database publication RPC with independent assignment-conflict checks, optimistic revision control, an atomic audit event, and published-roster immutability. Full server-side recomputation of calendar demand/coverage, normalized repository cutover, activation of Pod Lead/Viewer UI workflows, and live database verification remain outstanding.
 
 ## Run locally
 
@@ -141,3 +141,7 @@ docs/
 ## Deployment
 
 Build with `npm run build` and deploy the generated `dist/` directory. Configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in the hosting provider. Verify login, reload persistence, second-browser persistence and non-Manager denial on the deployed URL. The app uses Supabase for authentication and workspace snapshots; scheduling remains client-side.
+
+### Role and audit governance (Phase 3)
+
+Migration `006_role_scope_and_audit_governance.sql` establishes pod-scoped RLS for the normalized relational tables and a server-mediated append-only audit write function. The live browser app remains Manager-only while it still reads/writes a global JSONB workspace snapshot; enabling Pod Lead or Viewer UI access before normalized repository cutover would be an unsafe cross-pod data exposure.
