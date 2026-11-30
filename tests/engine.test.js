@@ -299,3 +299,31 @@ test('risk classification ranks zero-coverage gaps above partial gaps', async()=
   assert.equal(risks[0].level,'P1');
   assert.equal(risks[1].level,'P3');
 });
+
+test('strategy comparison is deterministic for identical configuration and inputs', async()=>{
+  const {compareRosterPlans}=await import('../src/engine.js');
+  const data=fresh();
+  const first=compareRosterPlans({month:'2026-12',data});
+  const second=compareRosterPlans({month:'2026-12',data});
+  const signature=plan=>plan.roster.assignments
+    .map(a=>`${a.date}|${a.employeeId}|${a.bundleId}|${a.processIds.join(',')}`)
+    .sort();
+  assert.deepEqual(first.plans.map(p=>[p.id,signature(p)]),second.plans.map(p=>[p.id,signature(p)]));
+});
+
+test('every strategy preserves full-shift uniqueness, availability and eligibility constraints', async()=>{
+  const {getSchedulingStrategies}=await import('../src/engine.js');
+  const data=fresh();
+  const absentEmployee=data.employees.find(e=>e.isRostered);
+  data.absences.push({id:'absence-strategy-invariant',employeeId:absentEmployee.id,date:'2026-12-02',type:'LEAVE',reason:'Invariant test'});
+  for(const strategy of getSchedulingStrategies()){
+    const roster=generateRoster({month:'2026-12',data,strategy:strategy.id});
+    const employeeDateKeys=roster.assignments.map(a=>`${a.employeeId}|${a.date}`);
+    assert.equal(new Set(employeeDateKeys).size,employeeDateKeys.length,`${strategy.id} must not double-book employees`);
+    assert.ok(!roster.assignments.some(a=>a.employeeId===absentEmployee.id&&a.date==='2026-12-02'),`${strategy.id} must respect absences`);
+    assert.ok(roster.assignments.every(a=>a.processIds.every(pid=>data.eligibility.some(e=>e.employeeId===a.employeeId&&e.bundleId===a.bundleId&&e.processId===pid))),`${strategy.id} must respect eligibility`);
+    const validation=validateRoster(roster,data);
+    assert.ok(!validation.issues.some(issue=>['DOUBLE_BOOKING','UNAVAILABLE_ASSIGNMENT','INELIGIBLE_ASSIGNMENT'].includes(issue.code)),`${strategy.id} must not violate assignment invariants`);
+    assert.equal(validation.hardCount,roster.validation.hardCount,`${strategy.id} stored findings must match independent validation`);
+  }
+});
