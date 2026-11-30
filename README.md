@@ -43,7 +43,7 @@ npm test
 
 - Supabase Auth handles email/password sign-in and persisted sessions.
 - The app reads the authenticated user's `public.profiles` record and denies access unless the role is `MANAGER`.
-- The complete workspace snapshot is saved to `public.workspace_state`; RLS restricts access to Manager profiles. Migration 003 adds revision-checked writes to reject stale concurrent updates.
+- The complete workspace snapshot is saved to `public.workspace_state`; RLS restricts access to Manager profiles. Migration 003 adds revision-checked writes to reject stale concurrent updates. Migration 005 adds a Manager-only publication RPC that checks key assignment constraints, commits the new revision and publication audit event atomically, and prevents in-place edits to a published roster.
 - Browser `localStorage` is retained as a cache, not the source of truth after cloud hydration.
 - The JSONB snapshot remains the active compatibility bridge for the existing string-ID scheduling model. Phase 1 adds normalized relational tables, stable source-key columns, bundle/process relationships, process-date overrides, assignment/process relationships, manager-only RLS, and integrity guards. The browser app has not yet cut over to those tables. This migration is a safe schema foundation, not a claim that normalized persistence is already live.
 
@@ -96,7 +96,15 @@ See `docs/SUPABASE-SETUP.md` for setup and security limitations. Apply migration
 
 ## Verification status
 
-Run `npm test` for the automated checks and `node tests/benchmark.mjs` for the sample month benchmark. See [`docs/IMPLEMENTATION-STATUS.md`](docs/IMPLEMENTATION-STATUS.md) for what has and has not been verified.
+The latest uploaded source package was independently checked during the final review:
+
+- `npm test`: **57/57 tests passed**.
+- `node --check`: **10/10 JavaScript files passed**.
+- `node tests/benchmark.mjs`: all three sample months generated valid rosters with zero hard findings (33 employees, 20 brands).
+- The applicant reports that a clean local `npm ci` and `npm run build` both completed successfully. The production build should be repeated after any later source changes and on the deployment commit.
+- Live Supabase migration execution, role isolation, multi-session concurrency, and public deployment are separate environment checks; automated SQL contract tests do not replace them.
+
+See [`docs/FINAL-ENGINEERING-VERIFICATION.md`](docs/FINAL-ENGINEERING-VERIFICATION.md) and [`docs/FINAL-READINESS-CHECKLIST.md`](docs/FINAL-READINESS-CHECKLIST.md) for the detailed boundary between verified source behavior and outstanding live checks.
 
 ## Supabase backend
 
@@ -113,15 +121,21 @@ src/
   engine.js       roster generator, validator and assignment operations
   styles.css      application styling
 tests/
-  engine.test.js  automated scheduling and validation tests
+  engine.test.js              scheduling, validation and optimization tests
+  roster-ui-contract.test.js  roster layout and interaction contracts
+  security-contract.test.js   database and authorization contract checks
+  server.test.js              static-server security checks
+  benchmark.mjs               reproducible month-scale benchmark
 supabase/
   schema.sql      PostgreSQL/RLS relational starter schema
-  migrations/     workspace snapshot, Manager policy hardening and concurrency control
+  migrations/     workspace snapshot, Manager policy hardening, concurrency, normalized schema, publication and pod-scope foundations
 docs/
   approach-note.md
   assumptions.md
   demo-script.md
   ASSESSMENT-TRACEABILITY.md
+  IMPLEMENTATION-STATUS.md
+  FINAL-ENGINEERING-VERIFICATION.md
   FINAL-READINESS-CHECKLIST.md
   SUPABASE-SETUP.md
 .env.example
@@ -130,7 +144,7 @@ docs/
 ## Assessment questions
 
 1. **How are employees, brands, processes, pods and relationships modelled?** Employees belong to pods; brands belong to pods; each brand has processes; process bundles group compatible work; eligibility links employees to bundle/process pairs; requirements define calendars and minimum staffing.
-2. **How does generation and validation work?** Daily demand becomes staffing slots; deterministic bipartite matching assigns eligible available employees. An independent validator recomputes demand and checks availability, eligibility, uniqueness, operating calendars and coverage.
+2. **How does generation and validation work?** Daily demand becomes staffing slots; the month-wide min-cost maximum-flow solver assigns eligible available employees. An independent validator recomputes demand and checks availability, eligibility, uniqueness, operating calendars and coverage.
 3. **How are single-resource and multi-resource brands handled?** A single-resource brand can place compatible processes in one bundle. Multi-resource brands use separate bundles for independent work and multi-slot bundles where multiple people share a process.
 4. **What if an employee managing every process for a brand becomes unavailable?** The generator excludes that employee and attempts eligible relief resources. If no eligible employee remains, a dated hard coverage gap is raised and publication is blocked.
 5. **How are conflicts and insufficient staffing handled?** The validator reports dated findings with affected brand/process and actual versus required staffing. Managers must correct the configuration or draft; invalid rosters cannot be published through the UI workflow.

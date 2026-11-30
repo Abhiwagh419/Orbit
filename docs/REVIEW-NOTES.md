@@ -1,3 +1,5 @@
+> **Historical note — superseded:** Historical review from an earlier implementation stage. Its scheduler, security and test descriptions predate later phases and are superseded by `IMPLEMENTATION-STATUS.md` and `FINAL-ENGINEERING-VERIFICATION.md`. Do not use this file as the current implementation statement.
+
 # Engineering review notes
 
 Reviewed source: the user's latest GitHub ZIP (`Orbit-main (1).zip`), with the previously prepared Supabase integration and policy migration retained.

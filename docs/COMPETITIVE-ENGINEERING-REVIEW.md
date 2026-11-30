@@ -1,3 +1,5 @@
+> **Historical note — superseded:** Historical review from an earlier implementation stage. Its test counts, architecture gaps and recommendations are superseded by `IMPLEMENTATION-STATUS.md` and `FINAL-ENGINEERING-VERIFICATION.md`. Do not use this file as the current implementation statement.
+
 # Orbit competitive engineering review
 
 ## Delivered in this iteration

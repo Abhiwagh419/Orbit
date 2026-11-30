@@ -34,12 +34,11 @@ Last updated: 30 November 2026.
 
 ## Checks performed for this package
 
-- `npm test`: 56 tests passed, including scheduling, validation, change-impact, replacement, fairness, month-boundary and employment-date edge cases, deterministic generation, 12 perturbation scenarios, persistence, publication, normalized-schema, role-scope and audit-governance contract tests.
+- `npm test`: 57 tests passed, including scheduling, validation, change-impact, replacement, fairness, month-boundary and employment-date edge cases, deterministic generation, 12 perturbation scenarios, persistence, publication, normalized-schema, role-scope and audit-governance contract tests.
 - `node --check src/app.js`: passed.
 - Month-wide min-cost maximum-flow, four strategy objective, strategy constraint preservation, deterministic output and risk classification tests: passed.
 - `node --check server.mjs`: passed.
 - Migrations 004–006 were reviewed and covered by static contract tests; none was executed against the user's live Supabase project in this environment.
-- `npm ci` did not complete in this isolated environment; `npm run build` could not run because Vite was unavailable. Re-run install and build in the project environment before deployment.
 
 The user reports that Manager login and basic manual persistence tests work in their configured Supabase project. Those live operations were not repeated during this code package build. Multi-browser concurrency, non-Manager RLS denial, and public deployment still require verification.
 
@@ -78,12 +77,12 @@ The roster page now opens in a weekly-first schedule view to avoid compressing a
 
 ## Phase 5 — automated reliability and scale checks
 
-- Expanded the automated suite from 50 to 56 tests.
+- Expanded the automated suite to 57 tests.
 - Added explicit tests for out-of-month assignments, join/exit date boundaries, leave and comp-off conflicts, deterministic generation, impossible workforce handling, and 12 deterministic workforce/absence perturbation scenarios across all four strategy variants.
 - Perturbation tests distinguish integrity violations from legitimate staffing shortages: uncovered demand is allowed to be reported as a hard coverage finding, but invalid assignments are never accepted as coverage.
 - Added `tests/benchmark.mjs` for reproducible 33-employee / 20-brand month-scale timing across 28-, 30- and 31-day months.
-- Benchmark observation in this container: generation 555–663 ms; independent validation 7.1–8.0 ms. Treat as a baseline only; repeat on the target deployment runtime.
-- All 56 automated tests and all JavaScript syntax checks pass. Vite production build, live Supabase integration, browser-level E2E, and multi-session concurrency tests remain outstanding because dependencies and a live project session were unavailable in this environment.
+- Latest final-review benchmark run: February 2026 — 756 assignments, 643.1 ms generation and 6.8 ms validation; April 2026 — 812 assignments, 640.9 ms generation and 8.5 ms validation; December 2026 — 822 assignments, 653.2 ms generation and 8.6 ms validation. These are environment-specific observations, not production SLAs.
+- All 57 automated tests and all JavaScript syntax checks pass. Live Supabase integration, browser-level E2E, and multi-session concurrency tests remain outstanding.
 
 
 ## Phase 6 — deployment preparation and source cleanup
@@ -96,5 +95,5 @@ The roster page now opens in a weekly-first schedule view to avoid compressing a
 - `npm test`: 57 tests passed.
 - `node --check`: passed for all 10 JavaScript files.
 - Static-server HTTP smoke test: app entry point and source files returned 200; `.env.example`, `package.json` and SQL schema paths returned 404.
-- `npm ci` did not finish before the environment timeout. The available dependency folder was incomplete, so `npm run build` could not run (`vite: not found`). A clean install and production build still need to be completed on the user's machine or a build runner with registry access.
+- The applicant subsequently reports that `npm ci` and `npm run build` both completed successfully in the local project environment. The uploaded ZIP excludes `node_modules`, so this review did not independently reproduce the Vite build.
 - Live Supabase migrations, role tests, two-session concurrency and public deployment were not run here.
