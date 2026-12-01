@@ -1,6 +1,6 @@
 # Orbit — Smart Roster Management System
 
-**Live application:** https://orbit-roster.vercel.app/  
+**Live application:** https://orbit-evaluator.vercel.app/
 **GitHub repository:** https://github.com/Abhiwagh419/Orbit  
 **Demo video:** https://drive.google.com/file/d/18_sWoTdj1zlgs8BeEuxz9ABl0ubF8MMx/view?usp=drive_link  
 **LinkedIn:** https://www.linkedin.com/in/abhiwagh419/  
@@ -258,7 +258,7 @@ The project owner previously reported the following verification results for the
 
 After those checks, the authentication-loading flash fix was pushed and deployed. The project owner confirmed that session restoration now works correctly in production. The 59-test and build results above refer to the source before that final UI fix; they should not be read as a fresh test run after it. Re-run the tests and build after any further source changes.
 
-**Deployed application:** https://orbit-roster.vercel.app/  
+**Deployed application:** https://orbit-evaluator.vercel.app/
 **Source code:** https://github.com/Abhiwagh419/Orbit
 
 ## 9. Current limitations and possible improvements
@@ -345,7 +345,7 @@ After that, I would move scheduling and full validation to a trusted server-side
 
 ## 11. Submission links
 
-- **Application:** https://orbit-roster.vercel.app/
+- **Application:** https://orbit-evaluator.vercel.app/
 - **GitHub repository:** https://github.com/Abhiwagh419/Orbit
 - **Demo video:** https://drive.google.com/file/d/18_sWoTdj1zlgs8BeEuxz9ABl0ubF8MMx/view?usp=drive_link
 - **LinkedIn:** https://www.linkedin.com/in/abhiwagh419/
