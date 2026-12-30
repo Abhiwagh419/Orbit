@@ -44,7 +44,7 @@ export async function mountLeave(root, client, toast, orgId) {
 }
 
 // Matches on employee ID only, never on names. Ambiguous or missing IDs are reported, not guessed.
-export function syncLeave(requests, records, rosterEmployees, absences, mappings = [], month) {
+export function syncLeave(requests, records, rosterEmployees, absences, mappings = [], month, history = []) {
   const result = absences.filter(a => !['LEAVE_REQUEST', 'EMPLOYEE_STATUS'].includes(a.source)), unmatched = new Set();
   for (const r of requests.filter(x => x.status === 'APPROVED')) {
     const record = records.find(p => p.id === r.employee_id);
@@ -56,11 +56,12 @@ export function syncLeave(requests, records, rosterEmployees, absences, mappings
     }
   }
   // Inactive people are unavailable for the whole month being scheduled.
-  for (const record of month ? records.filter(p => ['INACTIVE', 'SUSPENDED', 'RESIGNED', 'ARCHIVED'].includes(p.status)) : []) {
+  for (const record of month ? records : []) {
     const matches = rosterMatches(record, rosterEmployees, mappings);
     if (matches.length !== 1) continue;
     for (let t = Date.parse(`${month}-01`); new Date(t).toISOString().startsWith(month); t += 864e5) {
       const date = new Date(t).toISOString().slice(0, 10), employeeId = matches[0].id;
+      if (statusOn(history, record, date) === 'ACTIVE' && !(date < record.joined_on)) continue;
       if (!result.some(a => a.employeeId === employeeId && a.date === date)) result.push({ id: `status-${record.id}-${date}`, employeeId, date, type: 'INACTIVE', source: 'EMPLOYEE_STATUS' });
     }
   }
@@ -73,4 +74,11 @@ function rosterMatches(record, rosterEmployees, mappings) {
   const mapped = mappings.find(m => m.employee_id === record.id);
   return rosterEmployees.filter(e => mapped ? e.id === mapped.roster_employee_id
     : String(e.code).trim().toUpperCase() === record.employee_code && !mappings.some(m => m.roster_employee_id === e.id));
+}
+
+// Mirrors employee_status_on in migration 019. Every status except ACTIVE, including ON_LEAVE, is ineligible.
+export function statusOn(history, record, date) {
+  const rows = history.filter(h => h.employee_id === record.id);
+  if (!rows.length) return record.status;
+  return rows.filter(h => h.effective_on <= date).sort((a, b) => b.id - a.id)[0]?.status ?? 'ACTIVE';
 }

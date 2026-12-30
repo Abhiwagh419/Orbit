@@ -14,3 +14,6 @@ Leave policies, balances, partial days, approval chains; attendance; scheduler u
 
 ## Identity mapping (018)
 The roster owner's Org Admin confirms links on the Identity mapping page. A link wins over the employee ID; unlinked people still match by unique ID. Leave and inactive status flow through it. Shifts, department and team scope do not yet. Changing a link does not recheck an already published roster. Status applies to whichever month is being scheduled, including past months. Not run against PostgreSQL or a browser. Apply 018 before using this code.
+
+## Status dates (019)
+Eligibility follows the status effective date and joining date; every status except ACTIVE is ineligible. Status changes made before 019 are dated from when they were recorded, so earlier dates count as active. Mapping changes warn about the current roster only, not archived ones. Not run against PostgreSQL or a browser.

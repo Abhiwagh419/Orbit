@@ -7,7 +7,7 @@ export function suggestMapping(person, roster, records, mappings) {
   return records.find(r => r.employee_code === code(person.code) && !mappings.some(m => m.employee_id === r.id)) ?? null;
 }
 
-export async function mountIdentity(root, client, toast, orgId, roster) {
+export async function mountIdentity(root, client, toast, orgId, roster, schedule, onChange) {
   const host = document.createElement('section');
   host.className = 'panel'; host.textContent = 'Loading mappings…'; root.replaceChildren(host);
   const check = ({ data, error }) => { if (error) throw error; return data; };
@@ -24,16 +24,25 @@ export async function mountIdentity(root, client, toast, orgId, roster) {
     let busy = false;
     const save = async work => {
       if (busy) return; busy = true;
-      try { check(await work()); toast('Saved.'); await mountIdentity(root, client, toast, orgId, roster); }
+      try { check(await work()); toast('Saved.'); await mountIdentity(root, client, toast, orgId, roster, schedule, onChange); onChange?.(); }
       catch (e) { toast(e.code === '23505' ? 'That person is already mapped.' : e.message); busy = false; }
     };
     host.querySelectorAll('[data-save]').forEach(b => b.addEventListener('click', () => {
       const row = b.closest('tr'), employee_id = row.querySelector('select').value;
       if (!employee_id) return toast('Choose an employee record first.');
+      if (!confirm(impactMessage(schedule, row.dataset.row))) return;
       save(() => client.from('roster_identity').insert({ organization_id: orgId, roster_employee_id: row.dataset.row, employee_id }));
     }));
     host.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => {
-      if (confirm('Remove this mapping?')) save(() => client.from('roster_identity').delete().eq('id', b.dataset.remove));
+      if (confirm(impactMessage(schedule, mappings.find(m => m.id === b.dataset.remove).roster_employee_id))) save(() => client.from('roster_identity').delete().eq('id', b.dataset.remove));
     }));
   } catch (error) { host.textContent = `Could not load mappings: ${error.message}`; }
+}
+
+export function impactMessage(schedule, rosterId) {
+  const count = schedule?.assignments?.filter(a => a.employeeId === rosterId).length ?? 0;
+  if (!count) return 'Change this mapping?';
+  return schedule.status === 'PUBLISHED'
+    ? `${count} assignments in the published ${schedule.month} roster use this person. It will not be rewritten; generate a new draft and republish if it is wrong. Change the mapping?`
+    : `${count} assignments in the ${schedule.month} draft use this person and will be rechecked. Change the mapping?`;
 }

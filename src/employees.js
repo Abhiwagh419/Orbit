@@ -84,7 +84,7 @@ export async function mountEmployees(root, client, toast, orgId, openId) {
       const select = (name, label, pairs) => `<label>${label} <select name="${name}">${options(pairs, p[name])}</select></label>`;
       host.innerHTML = `<button type="button" data-back>← Directory</button><h3>${esc(p.full_name ?? 'New employee')}</h3>
         ${edit ? `<form>${input('employee_code', 'Employee ID', 'text', 'required')} ${input('full_name', 'Name', 'text', 'required')} ${input('work_email', 'Work email', 'email', 'required')} ${input('designation', 'Designation')} ${input('joined_on', 'Joined', 'date')}
-          ${select('employment_type', 'Type', same(TYPES))} ${select('status', 'Status', same(STATUSES))} ${select('department_id', 'Department', departments.filter(d => !d.archived_at || d.id === p.department_id).map(d => [d.id, d.name]))}
+          ${select('employment_type', 'Type', same(TYPES))} ${select('status', 'Status', same(STATUSES))} ${input('status_since', 'Status effective from', 'date')} ${select('department_id', 'Department', departments.filter(d => !d.archived_at || d.id === p.department_id).map(d => [d.id, d.name]))}
           ${select('manager_id', 'Reports to', [['', 'Nobody'], ...people.filter(x => x.id !== p.id).map(x => [x.id, x.full_name])])} ${select('user_id', 'Linked account', [['', 'Not linked'], ...accounts.map(a => [a.user_id, a.user_id])])} <button>Save</button></form>`
         : `<p>${esc(p.employee_code)} · ${esc(p.work_email)} · ${esc(p.designation)} · ${esc(dept(p.department_id))} · ${esc(p.status)}</p>`}
         <p>Team: ${esc(team(p))}</p>
@@ -95,7 +95,7 @@ export async function mountEmployees(root, client, toast, orgId, openId) {
         const v = Object.fromEntries(new FormData(e.target));
         if (v.status === 'ARCHIVED' && p.status !== 'ARCHIVED' && !confirm('Archive this employee?')) return;
         save(async () => {
-          const row = { ...parseEmployee(v), status: v.status, department_id: v.department_id, manager_id: v.manager_id || null, user_id: v.user_id || null };
+          const row = { ...parseEmployee(v), status: v.status, ...(v.status_since ? { status_since: v.status_since } : {}), department_id: v.department_id, manager_id: v.manager_id || null, user_id: v.user_id || null };
           return person ? client.from('employee_records').update(row).eq('id', p.id) : client.from('employee_records').insert({ ...row, organization_id: orgId });
         });
       });
