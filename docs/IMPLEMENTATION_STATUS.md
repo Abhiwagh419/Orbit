@@ -28,3 +28,6 @@ Definitions, overnight hours and eligibility, implemented but not run against Po
 
 ## Leave (015, apply after 014)
 Leave types, requests, single-step approval (supervisor, department manager, HR or admin), overlap prevention, no self-approval. No balances, policies, partial days or approval chains. Approved leave does NOT reach the roster scheduler. Unverified against PostgreSQL and a browser.
+
+## 016 and roster leave sync
+016 closes a self-approval hole and a cross-department team exposure. The roster manager applies approved leave with a button on the Leave page (matched by employee ID); it is not automatic, and the database does not check leave requests at publication. 016 and its SQL test have not run.
