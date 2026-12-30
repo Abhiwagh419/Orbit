@@ -19,3 +19,9 @@ Organization selector and roster ownership implemented; not run against PostgreS
 
 ## Teams (012)
 Implemented in code, not run against PostgreSQL or a browser. Roster integration needs employee records.
+
+## Employees (013)
+Implemented in code, unverified. Phase 4 shifts, attendance, leave, roster integration, dashboards, notifications and reports are not implemented.
+
+## Shifts (014)
+Definitions, overnight hours and eligibility, implemented but not run against PostgreSQL or a browser. Not used by the roster scheduler. No dated shift assignments or team-specific shifts. Apply after 013.

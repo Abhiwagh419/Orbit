@@ -362,3 +362,5 @@ SQL test (scratch database only): `TEST_DATABASE_URL=... npm test`. Rollback: `s
 Organization roles, sign-in and migrations 009–010: see docs/DEPARTMENTS.md (it supersedes earlier manager-only statements).
 
 Teams: see docs/TEAMS.md.
+
+Employees: see docs/EMPLOYEES.md.
