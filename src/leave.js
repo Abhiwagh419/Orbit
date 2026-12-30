@@ -1,3 +1,4 @@
+import { leaveError } from './leaveErrors.js';
 import { mountLedger } from './ledger.js';
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export function leaveActions(r, { own, approver, today }) {
@@ -28,7 +29,7 @@ export async function mountLeave(root, client, toast, orgId) {
     const save = async work => {
       if (busy) return; busy = true;
       try { check(await work()); toast('Saved.'); await mountLeave(root, client, toast, orgId); }
-      catch (e) { toast(e.message === 'ROSTER_NOT_PUBLISHED' ? 'No published roster covers these dates for this employee. Publish it or set a fallback in the policy.' : e.message === 'INSUFFICIENT_BALANCE' ? 'Not enough leave balance to approve this.' : e.code === '23P01' ? 'These dates overlap another request.' : e.code === '23505' ? 'That code already exists.' : e.message); busy = false; }
+      catch (e) { toast(leaveError(e)); busy = false; }
     };
     const submit = (selector, table, extra) => host.querySelector(selector)?.addEventListener('submit', e => {
       e.preventDefault();
@@ -42,7 +43,7 @@ export async function mountLeave(root, client, toast, orgId) {
       if (comment !== null) save(() => client.from('leave_requests').update({ status: b.dataset.to, decision_comment: comment }).eq('id', b.dataset.id));
     }));
     await mountLedger(host, client, toast, orgId, { types, people, hr, reload: () => mountLeave(root, client, toast, orgId) });
-  } catch (error) { host.textContent = `Could not load leave: ${error.message}`; }
+  } catch (error) { host.textContent = `Could not load leave. ${leaveError(error)}`; }
 }
 
 // Matches on employee ID only, never on names. Ambiguous or missing IDs are reported, not guessed.
