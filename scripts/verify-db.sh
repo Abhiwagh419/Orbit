@@ -99,13 +99,14 @@ check definer-execution grants
 check definer-rollback-027 privilege_rollback
 check behaviour-rls-rollback suite chain tests/sql/policy_selection_rls.sql
 check isolation-and-denials suite extra tests/sql/gate_extra.sql
+check approval-stages suite stages tests/sql/approval_stages_rls.sql
 check day-limit suite day tests/sql/day_limit.sql
 check upgrade-from-024 upgrade
 check concurrent-approval concurrent_approval
 check concurrent-accrual concurrent_accrual
 
 if [ $fail = 0 ]; then
-  for d in clean chain extra day up race accrue priv; do dropdb --if-exists "${P}_$d" >/dev/null 2>&1; done
+  for d in clean chain extra day up race accrue priv stages; do dropdb --if-exists "${P}_$d" >/dev/null 2>&1; done
 else
   echo "Databases ${P}_* were kept for debugging." | tee -a "$SUMMARY"
 fi

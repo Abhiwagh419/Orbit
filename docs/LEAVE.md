@@ -11,3 +11,9 @@ Leave types are TRACKED (default, including existing ones), UNTRACKED or DISABLE
 
 ## 025 deduction calendars
 Each policy deducts calendar days, working days (chosen weekdays) or scheduled workdays (published roster, matched by mapping or employee ID). Holidays are excluded only if the policy says so. Without a published roster for every month requested, approval is blocked or uses the working-day fallback. Existing policies stay on calendar days. A zero-day request records a zero deduction. Later roster or holiday changes do not alter posted entries. No per-employee working calendars or team holidays.
+
+## 026 policy selection
+A deduction uses only an active policy whose dates cover the whole request; otherwise approval is blocked, including for reconciliation with "Deduct now". Holidays are visible to every organization member. Migrations 023–025 are not safe to re-run; 026 is.
+
+## 028 approval steps
+Org Admins set ordered steps per leave type. Requests copy them when created; rejection needs a reason; an Org Admin may act on the current step (recorded). The same person may decide more than one step if eligible. No delegation or notifications. Apply before using this code. SQL not tested.

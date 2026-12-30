@@ -1,4 +1,7 @@
 const CODES = {
+  NOT_CURRENT_APPROVER: 'This request is waiting for a different approver.',
+  REASON_REQUIRED: 'Enter a reason to reject.',
+  APPROVAL_STAGES_PENDING: 'This request still has approval steps to complete.',
   NO_APPLICABLE_POLICY: 'No active policy covers the whole leave period. Activate or adjust a policy, then try again.',
   ROSTER_NOT_PUBLISHED: 'The roster is not published for all of these dates. Publish it, or set a working-day fallback in the policy.',
   EMPLOYEE_NOT_ON_ROSTER: 'This employee is not matched to exactly one roster employee. Ask an administrator to check Identity mapping.',

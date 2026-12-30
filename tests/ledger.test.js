@@ -16,3 +16,13 @@ test('only approved, tracked leave without a ledger entry needs reconciliation',
     [{ request_id: 'b' }], [{ id: 't', tracking: 'TRACKED' }, { id: 'u', tracking: 'UNTRACKED' }]);
   assert.deepEqual(found.map(r => r.id), ['a']);
 });
+
+test('policy settings that the database would reject are caught first', async () => {
+  const { validatePolicy } = await import('../src/ledger.js');
+  const base = { deduction: 'CALENDAR_DAYS', unscheduled_fallback: 'REJECT', work_days: null, starts_on: '2026-01-01' };
+  assert.equal(validatePolicy(base), null);
+  assert.match(validatePolicy({ ...base, deduction: 'WORKING_DAYS' }), /working day/);
+  assert.match(validatePolicy({ ...base, unscheduled_fallback: 'WORKING_DAYS', work_days: [] }), /working day/);
+  assert.equal(validatePolicy({ ...base, deduction: 'WORKING_DAYS', work_days: [1] }), null);
+  assert.match(validatePolicy({ ...base, ends_on: '2025-12-31' }), /end date/);
+});
