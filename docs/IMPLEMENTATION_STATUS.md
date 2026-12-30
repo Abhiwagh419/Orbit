@@ -17,3 +17,6 @@ The roster owner's Org Admin confirms links on the Identity mapping page. A link
 
 ## Status dates (019)
 Eligibility follows the status effective date and joining date; every status except ACTIVE is ineligible. Status changes made before 019 are dated from when they were recorded, so earlier dates count as active. Mapping changes warn about the current roster only, not archived ones. Not run against PostgreSQL or a browser.
+
+## Shift links and status order (020)
+Set up on the Shifts page (roster owner's Org Admin). Once a roster shift is linked, its people need an employee record, eligibility and a matching department, or they are unavailable; times, breaks and paid minutes are copied onto the roster shift. Unlinked shifts behave as before. The scheduler is day-based: shift times do not affect optimization or overlap. Shifts have no team restriction. Removing a link keeps the copied times. A status correction moving an effective date later does not retract the earlier entry. Not run against PostgreSQL or a browser. Apply 020 before using this code.

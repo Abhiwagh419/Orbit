@@ -78,7 +78,7 @@ function rosterMatches(record, rosterEmployees, mappings) {
 
 // Mirrors employee_status_on in migration 019. Every status except ACTIVE, including ON_LEAVE, is ineligible.
 export function statusOn(history, record, date) {
-  const rows = history.filter(h => h.employee_id === record.id);
+  const rows = history.filter(h => h.employee_id === record.id && h.status_change !== false);
   if (!rows.length) return record.status;
-  return rows.filter(h => h.effective_on <= date).sort((a, b) => b.id - a.id)[0]?.status ?? 'ACTIVE';
+  return rows.filter(h => h.effective_on <= date).sort((a, b) => b.effective_on.localeCompare(a.effective_on) || b.id - a.id)[0]?.status ?? 'ACTIVE';
 }

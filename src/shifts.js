@@ -1,3 +1,4 @@
+import { mountShiftLinks } from './shiftSync.js';
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const minutes = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 export const shiftSpan = (start, end) => ({ duration: (minutes(end) - minutes(start) + 1440) % 1440, overnight: minutes(end) < minutes(start) });
@@ -10,7 +11,7 @@ export function parseShift(v) {
   return row;
 }
 
-export async function mountShifts(root, client, toast, orgId) {
+export async function mountShifts(root, client, toast, orgId, roster) {
   const host = document.createElement('section');
   host.className = 'panel'; host.textContent = 'Loading shifts…'; root.replaceChildren(host);
   const check = ({ data, error }) => { if (error) throw error; return data; };
@@ -36,7 +37,7 @@ export async function mountShifts(root, client, toast, orgId) {
     let busy = false, editing = null;
     const save = async work => {
       if (busy) return; busy = true;
-      try { check(await work()); toast('Saved.'); await mountShifts(root, client, toast, orgId); }
+      try { check(await work()); toast('Saved.'); await mountShifts(root, client, toast, orgId, roster); roster?.onChange(); }
       catch (e) { toast(e.code === '23505' ? 'That shift code or eligibility already exists.' : e.message); busy = false; }
     };
     const form = $('[data-shift]');
@@ -64,5 +65,6 @@ export async function mountShifts(root, client, toast, orgId) {
       save(() => client.from('employee_shifts').insert({ ...Object.fromEntries(new FormData(e.target)), organization_id: orgId }));
     });
     all('[data-remove]').forEach(b => b.addEventListener('click', () => { if (confirm('Remove eligibility?')) save(() => client.from('employee_shifts').delete().eq('id', b.dataset.remove)); }));
+    if (roster && admin) await mountShiftLinks(host, client, toast, orgId, roster, shifts, () => mountShifts(root, client, toast, orgId, roster));
   } catch (error) { host.textContent = `Could not load shifts: ${error.message}`; }
 }

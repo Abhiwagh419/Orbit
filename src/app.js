@@ -1,3 +1,4 @@
+import { syncShifts } from './shiftSync.js';
 import { mountIdentity } from './identity.js';
 import { syncLeave } from './leave.js';
 import { mountLeave } from './leave.js';
@@ -239,7 +240,7 @@ function metric(label,value,note,icon,good=false){return `<div class="card metri
 function panelHead(title,sub='',action=''){return `<div class="panel-head"><div><h3>${title}</h3>${sub?`<p>${sub}</p>`:''}</div>${action}</div>`;}
 function viewHeading(view){const m={identity:['Identity mapping','Link roster employees to employee records.','ORGANIZATION'],leave:['Leave','Requests and approvals.','WORKFORCE'],shifts:['Shifts','Shift definitions and eligibility.','ORGANIZATION'],employees:['Employees','Employee directory and records.','ORGANIZATION'],teams:['Teams','Teams, leads, supervisors and members.','ORGANIZATION'],departments:['Departments','Create and archive departments.','ORGANIZATION'],overview:['Roster overview','A clear view of staffing health across your brands, pods and processes.','OPERATIONS CONTROL CENTER'],roster:['Monthly roster','Review daily assignments, weekly offs and employee availability.','SCHEDULE MANAGEMENT'],coverage:['Coverage intelligence','Track required staffing against assigned capacity across the month.','SERVICE LEVEL MONITORING'],team:['Team & allocation','Your workforce, reporting pods and process-level eligibility.','WORKFORCE DIRECTORY'],changes:['Changes & validation','Review conflicts, record availability changes and protect roster quality.','CONTROL & GOVERNANCE']};return m[view];}
 function setHeading(){const [title,sub,eyebrow]=viewHeading(currentView);$('#pageTitle').textContent=title;$('#pageSubtitle').textContent=sub;$('#eyebrow').textContent=eyebrow;$('#crumb').textContent=title;}
-function render(){$('#maxDays').value=state.data.settings?.maxConsecutiveDays??'';setHeading();$('#monthPicker').value=state.month;$$('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.view===currentView));const root=$('#viewRoot');root.innerHTML=({overview:renderOverview,roster:renderRoster,coverage:renderCoverage,team:renderTeam,changes:renderChanges,departments:()=>'',teams:()=>'',employees:()=>'',shifts:()=>'',leave:()=>'',identity:()=>''})[currentView]();bindViewActions();if(currentView==='departments')mountDepartments(root,supabase,showToast,activeOrg);if(currentView==='employees')mountEmployees(root,supabase,showToast,activeOrg);if(currentView==='shifts')mountShifts(root,supabase,showToast,activeOrg);if(currentView==='leave')mountLeave(root,supabase,showToast,activeOrg);if(currentView==='identity')mountIdentity(root,supabase,showToast,activeOrg,state.data.employees,state.roster,syncLeaveView);if(currentView==='teams')mountTeams(root,supabase,showToast,activeOrg);}
+function render(){$('#maxDays').value=state.data.settings?.maxConsecutiveDays??'';setHeading();$('#monthPicker').value=state.month;$$('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.view===currentView));const root=$('#viewRoot');root.innerHTML=({overview:renderOverview,roster:renderRoster,coverage:renderCoverage,team:renderTeam,changes:renderChanges,departments:()=>'',teams:()=>'',employees:()=>'',shifts:()=>'',leave:()=>'',identity:()=>''})[currentView]();bindViewActions();if(currentView==='departments')mountDepartments(root,supabase,showToast,activeOrg);if(currentView==='employees')mountEmployees(root,supabase,showToast,activeOrg);if(currentView==='shifts')mountShifts(root,supabase,showToast,activeOrg,orgOnly?undefined:{data:state.data,schedule:state.roster,month:state.month,onChange:syncLeaveView});if(currentView==='leave')mountLeave(root,supabase,showToast,activeOrg);if(currentView==='identity')mountIdentity(root,supabase,showToast,activeOrg,state.data.employees,state.roster,syncLeaveView);if(currentView==='teams')mountTeams(root,supabase,showToast,activeOrg);}
 function renderOverview(){const r=ensureRoster(),s=rosterSummary(r),brands=state.data.brands.filter(b=>b.isActive),pods=state.data.pods;
   const singleResource=brands.filter(b=>state.data.bundles.filter(x=>x.brandId===b.id).length===1).length;const multiResource=brands.length-singleResource;const rosteredCount=state.data.employees.filter(e=>e.isRostered).length;
   const coverage=brands.map(b=>{const rows=r.demandRows.filter(x=>x.brandId===b.id);const req=rows.reduce((a,x)=>a+x.demand,0),got=rows.reduce((a,x)=>a+Math.min(x.assigned,x.demand),0);return {brand:b,req,got,pct:req?Math.round(got/req*100):100};}).sort((a,b)=>a.pct-b.pct).slice(0,7);
@@ -319,15 +320,19 @@ let orgOnly=false,activeOrg;
 function setOrgOnly(on){orgOnly=on;if(!on&&['departments','teams','employees','shifts','leave'].includes(currentView))currentView='overview';$$('.nav-item:not([data-view=departments]):not([data-view=teams]):not([data-view=employees]):not([data-view=shifts]):not([data-view=leave]),.heading-actions,#resetBtn').forEach(el=>el.style.display=on?'none':'');}
 async function refreshLeave(){
   if(orgOnly||!activeOrg||!cloudHydrated)return false;
-  const [leave,records,mappings,history]=await Promise.all(['leave_requests','employee_records','roster_identity','employee_history'].map(t=>supabase.from(t).select('*').eq('organization_id',activeOrg)));
-  const failed=leave.error||records.error||mappings.error||history.error;if(failed)throw failed;
-  const {absences,unmatched}=syncLeave(leave.data,records.data,state.data.employees,state.data.absences,mappings.data,state.month,history.data);
+  const tables=['leave_requests','employee_records','roster_identity','employee_history','shifts','employee_shifts','shift_identity'];
+  const replies=await Promise.all(tables.map(t=>supabase.from(t).select('*').eq('organization_id',activeOrg)));
+  const failed=replies.find(r=>r.error);if(failed)throw failed.error;
+  const [leave,records,identity,history,shiftDefs,eligibility,links]=replies.map(r=>r.data);
+  const synced=syncLeave(leave,records,state.data.employees,state.data.absences.filter(a=>a.source!=='SHIFT'),identity,state.month,history);
+  const shiftSync=syncShifts(state.data,{records,identity,shifts:shiftDefs,eligibility,links},state.month,synced.absences);
+  const {absences}=shiftSync,unmatched=[...synced.unmatched,...shiftSync.problems];
   const key=list=>list.map(a=>`${a.employeeId}|${a.date}|${a.type}|${a.source??''}`).sort().join();
-  if(key(absences)===key(state.data.absences))return false;
-  state.data.absences=absences;planComparison=null;
+  if(key(absences)===key(state.data.absences)&&JSON.stringify(shiftSync.shifts)===JSON.stringify(state.data.shifts))return false;
+  state.data.absences=absences;state.data.shifts=shiftSync.shifts;planComparison=null;
   const clashes=(state.roster?.assignments??[]).filter(a=>absences.some(x=>x.source&&x.employeeId===a.employeeId&&x.date===a.date)).length;
   if(state.roster&&state.roster.status!=='PUBLISHED')revalidate();else save();
-  if(clashes||unmatched.length)showToast(`${clashes} roster assignments fall on approved leave.${unmatched.length?` No roster match for: ${unmatched.join(', ')}.`:''}`);
+  if(clashes||unmatched.length)showToast(`${clashes} roster assignments fall on approved leave.${unmatched.length?` Check: ${unmatched.join(', ')}.`:''}`);
   return true;
 }
 const syncLeaveView=()=>refreshLeave().then(changed=>changed&&render()).catch(e=>showToast(`Could not check approved leave: ${e.message}`));
