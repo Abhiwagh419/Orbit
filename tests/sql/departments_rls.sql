@@ -1,4 +1,4 @@
--- SCRATCH plain PostgreSQL only (stubs the auth schema). Use a throwaway database: changes persist.
+﻿-- SCRATCH plain PostgreSQL only (stubs the auth schema). Use a throwaway database: changes persist.
 \set ON_ERROR_STOP 1
 do $$ begin create role anon; exception when duplicate_object then null; end $$;
 do $$ begin create role authenticated; exception when duplicate_object then null; end $$;
@@ -94,3 +94,93 @@ do $$ begin
     where user_id = '00000000-0000-0000-0000-000000000002') = 0,
     'deactivation removes manager mappings';
 end $$;
+
+-- Additional security regression tests.
+-- Run as the organization administrator.
+set role authenticated;
+set test.uid = '00000000-0000-0000-0000-000000000001';
+
+-- An archived department must not receive a new manager mapping.
+do $$
+begin
+  update org_members
+  set active = true
+  where organization_id = '10000000-0000-0000-0000-000000000001'
+    and user_id = '00000000-0000-0000-0000-000000000002';
+
+  update departments
+  set archived_at = now()
+  where organization_id = '10000000-0000-0000-0000-000000000001'
+    and code = 'D3';
+
+  begin
+    insert into manager_departments
+    values (
+      '10000000-0000-0000-0000-000000000001',
+      '00000000-0000-0000-0000-000000000002',
+      (select id from departments
+       where organization_id = '10000000-0000-0000-0000-000000000001'
+         and code = 'D3')
+    );
+    raise exception 'ARCHIVED_DEPARTMENT_MAPPING_WAS_ALLOWED';
+  exception when raise_exception then
+    if sqlerrm <> 'DEPARTMENT_ARCHIVED' then
+      raise;
+    end if;
+  end;
+end $$;
+
+-- An inactive manager must not receive a new mapping.
+do $$
+begin
+  update org_members
+  set active = false
+  where organization_id = '10000000-0000-0000-0000-000000000001'
+    and user_id = '00000000-0000-0000-0000-000000000002';
+
+  begin
+    insert into manager_departments
+    select organization_id, '00000000-0000-0000-0000-000000000002', id
+    from departments
+    where organization_id = '10000000-0000-0000-0000-000000000001'
+      and code = 'D2';
+
+    raise exception 'INACTIVE_MANAGER_MAPPING_WAS_ALLOWED';
+  exception when raise_exception then
+    if sqlerrm <> 'NOT_A_DEPARTMENT_MANAGER' then
+      raise;
+    end if;
+  end;
+end $$;
+
+-- A mapping cannot combine an organization-A membership with an organization-B department.
+-- Run outside the authenticated role so RLS does not hide the foreign department.
+reset role;
+
+set test.uid = '';
+
+update org_members
+set role = 'DEPARTMENT_MANAGER',
+    active = true
+where organization_id = '10000000-0000-0000-0000-000000000001'
+  and user_id = '00000000-0000-0000-0000-000000000002';
+
+do $$
+begin
+  begin
+    insert into manager_departments
+    select
+      '10000000-0000-0000-0000-000000000001',
+      '00000000-0000-0000-0000-000000000002',
+      id
+    from departments
+    where organization_id = '10000000-0000-0000-0000-000000000002'
+      and code = 'D4';
+
+    raise exception 'CROSS_ORGANIZATION_MAPPING_WAS_ALLOWED';
+  exception
+    when foreign_key_violation then
+      null;
+  end;
+end
+$$;
