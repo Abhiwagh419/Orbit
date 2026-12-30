@@ -50,14 +50,29 @@ function employeeUnavailable(employee,date,data){
 }
 function dayLimit(data){const n=data.settings?.maxConsecutiveDays;return Number.isInteger(n)&&n>=1&&n<=31?n:null;}
 function paidMinutes(data,employee){return data.shifts?.find(s=>s.id===employee?.shiftId)?.paidMinutes;}
-// Each person has one shift, so too little rest between two days means they cannot work both.
-export function restLimited(data,employeeId){
-  const hours=data.settings?.minRestHours,shift=data.shifts?.find(s=>s.id===data.employees.find(e=>e.id===employeeId)?.shiftId);
-  if(!(hours>0)||!shift?.start||!shift?.end)return false;
-  const at=t=>Number(t.slice(0,2))*60+Number(t.slice(3,5));
-  return 1440-((at(shift.end)-at(shift.start)+1440)%1440)<hours*60;
+// Actual rest between shifts. Neighbouring published months keep the times stamped at publication.
+export function restViolations(data,assignments){
+  const need=data.settings?.minRestHours*60,month=assignments[0]?.date.slice(0,7),found=[];
+  if(!(need>0)||!month)return found;
+  const mins=t=>Number(t.slice(0,2))*60+Number(t.slice(3,5)),people=new Map(data.employees.map(e=>[e.id,e])),rows=new Map();
+  const add=(a,current)=>{const times=(!current&&a.shift)||data.shifts?.find(s=>s.id===people.get(a.employeeId)?.shiftId);if(!times?.start||!times?.end)return;
+    const start=Date.parse(`${a.date}T00:00:00Z`)/60000+mins(times.start);
+    (rows.get(a.employeeId)??rows.set(a.employeeId,[]).get(a.employeeId)).push({date:a.date,current,start,end:start+(mins(times.end)-mins(times.start)+1440)%1440});};
+  for(const a of assignments)add(a,true);
+  for(const a of data.neighbours??[])if(!a.date.startsWith(month))add(a,false);
+  for(const [employeeId,list] of rows){
+    let last;
+    for(const next of list.sort((a,b)=>a.start-b.start)){
+      if(last&&(last.current||next.current)&&next.start-last.end<need){
+        found.push({employeeId,date:next.current?next.date:last.date,hours:(next.start-last.end)/60});
+        if(next.current)continue;
+      }
+      last=next;
+    }
+  }
+  return found;
 }
-function runLimit(data,employeeId){return restLimited(data,employeeId)?1:dayLimit(data);}
+const breaksRest=(data,assignments,employeeId,date)=>restViolations(data,[...assignments.filter(a=>a.employeeId===employeeId&&a.date!==date),{employeeId,date}]).some(v=>Math.abs(Date.parse(v.date)-Date.parse(date))<=864e5);
 function runThrough(assignments,employeeId,date){
   const worked=new Set(assignments.filter(a=>a.employeeId===employeeId).map(a=>a.date));
   const step=(d,n)=>new Date(Date.parse(`${d}T12:00:00Z`)+n*864e5).toISOString().slice(0,10);
@@ -157,10 +172,11 @@ export function generateRoster({month,data,overrides=[],strategy='BALANCED_SLA'}
   // Block each day that breaks the run limit, then solve again. Every pass removes candidates, so it ends.
   for(;;){
     const banned=new Set();
-    for(const {id} of employees){const limit=runLimit(data,id);if(!limit)continue;
+    for(const {id} of employees){const limit=dayLimit(data);if(!limit)continue;
       const worked=new Set(optimized.matches.filter(m=>m.employee.id===id).map(m=>m.slot.date));
       let run=0;for(const date of dates){run=worked.has(date)?run+1:0;if(run>limit){banned.add(`${id}|${date}`);run=0;}}
     }
+    for(const v of restViolations(data,optimized.matches.map(m=>({employeeId:m.employee.id,date:m.slot.date}))))banned.add(`${v.employeeId}|${v.date}`);
     if(!banned.size)break;
     limited=true;
     for(const slot of slots)slot.candidates=slot.candidates.filter(e=>!banned.has(`${e.id}|${slot.date}`));
@@ -225,13 +241,14 @@ export function validateRoster(roster,data){
   const limit=dayLimit(data);
   if(!limit&&data.settings?.maxConsecutiveDays!=null)issues.push({severity:'HARD',code:'INVALID_DAY_LIMIT',message:'Max days in a row must be a whole number from 1 to 31.'});
   for(const employee of data.employees){
-    const limit=runLimit(data,employee.id);if(!limit)continue;
+    const limit=dayLimit(data);if(!limit)continue;
     let run=0;
     for(const date of monthDates(roster.month)){
       run=assignedByDay.has(`${employee.id}|${date}`)?run+1:0;
-      if(run>limit)issues.push({severity:'HARD',code:'CONSECUTIVE_DAY_LIMIT',date,employeeId:employee.id,message:`${employee.name} works ${run} days in a row; the limit is ${limit}${restLimited(data,employee.id)?' (minimum rest period)':''}.`});
+      if(run>limit)issues.push({severity:'HARD',code:'CONSECUTIVE_DAY_LIMIT',date,employeeId:employee.id,message:`${employee.name} works ${run} days in a row; the limit is ${limit}.`});
     }
   }
+  for(const v of restViolations(data,roster.assignments))issues.push({severity:'HARD',code:'REST_PERIOD',date:v.date,employeeId:v.employeeId,message:`Only ${v.hours.toFixed(1)} hours of rest; the minimum is ${data.settings.minRestHours}.`});
   const unique=[];const seen=new Set();for(const issue of issues){const k=[issue.code,issue.date,issue.employeeId,issue.bundleId,issue.processId].join('|');if(!seen.has(k)){seen.add(k);unique.push(issue);}}
   return {valid:unique.length===0,hardCount:unique.length,issues:unique,checkedAssignments:roster.assignments.length,checkedDemandRows:expectedDemandRows.length,demandRows:expectedDemandRows};
 }
@@ -244,7 +261,8 @@ export function applyAssignmentEdit(roster,{date,employeeId,bundleId,data}){
   const active=getDemand(bundle,brand,date,data,buildOverrideMap(roster.overrides||[])).activeProcesses;
   if(!active.length)throw new Error('This process bundle is not operating on the selected date.');
   if(!active.every(pid=>data.eligibility.some(e=>e.employeeId===employeeId&&e.bundleId===bundleId&&e.processId===pid)))throw new Error('This employee is not eligible for every active process in this bundle.');
-  const run=runLimit(data,employeeId);if(run&&runThrough(next.assignments,employeeId,date)>run)throw new Error(`${employee.name} would exceed ${run} working days in a row${restLimited(data,employeeId)?' (minimum rest period)':''}.`);
+  if(dayLimit(data)&&runThrough(next.assignments,employeeId,date)>dayLimit(data))throw new Error(`${employee.name} would exceed the limit of ${dayLimit(data)} working days in a row.`);
+  if(breaksRest(data,next.assignments,employeeId,date))throw new Error(`${employee.name} would not get the minimum rest period.`);
   next.assignments.push({id:`${date}:${bundleId}:${employeeId}:manual`,date,employeeId,brandId:brand.id,bundleId,processIds:active,slotNo:99,locked:true,source:'MANUAL'});
   for(const row of next.demandRows.filter(r=>r.date===date&&r.bundleId===bundleId)) row.assigned=next.assignments.filter(a=>a.date===date&&a.bundleId===bundleId&&row.processIds.some(p=>a.processIds.includes(p))).length;
   next.validation=validateRoster(next,data);next.issues=next.validation.issues;next.demandRows=next.validation.demandRows;next.version++;
@@ -281,7 +299,7 @@ export function recommendReplacements({roster,data,date,employeeId=null,bundleId
   if(!active.length)return [];
   const assignedToday=new Set(roster.assignments.filter(a=>a.date===date).map(a=>a.employeeId));
   const monthlyLoad=new Map(data.employees.map(e=>[e.id,roster.assignments.filter(a=>a.employeeId===e.id).length]));
-  const candidates=data.employees.filter(employee=>employee.isRostered&&employee.id!==employeeId&&!assignedToday.has(employee.id)&&!employeeUnavailable(employee,date,data)&&(!runLimit(data,employee.id)||runThrough(roster.assignments,employee.id,date)<=runLimit(data,employee.id))&&active.every(pid=>data.eligibility.some(el=>el.employeeId===employee.id&&el.bundleId===bundleId&&el.processId===pid)));
+  const candidates=data.employees.filter(employee=>employee.isRostered&&employee.id!==employeeId&&!assignedToday.has(employee.id)&&!employeeUnavailable(employee,date,data)&&(!dayLimit(data)||runThrough(roster.assignments,employee.id,date)<=dayLimit(data))&&!breaksRest(data,roster.assignments,employee.id,date)&&active.every(pid=>data.eligibility.some(el=>el.employeeId===employee.id&&el.bundleId===bundleId&&el.processId===pid)));
   return candidates.map(employee=>{
     const tiers=active.map(pid=>data.eligibility.find(el=>el.employeeId===employee.id&&el.bundleId===bundleId&&el.processId===pid)?.tier??'RELIEF');
     const tier=tiers.includes('PRIMARY')?0:tiers.includes('BACKUP')?1:2;

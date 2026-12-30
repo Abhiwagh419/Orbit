@@ -20,7 +20,7 @@ test('minimum rest applies to generation, validation and manual edits', () => {
   const draft = { month: '2026-12', status: 'DRAFT', demandRows: [], version: 1, assignments: [{ date: '2026-12-01', employeeId: 'a', brandId: 'br', bundleId: 'u', processIds: ['p'] }] };
   assert.throws(() => applyAssignmentEdit(draft, { date: '2026-12-02', employeeId: 'a', bundleId: 'u', data: d }), /minimum rest/);
   draft.assignments.push({ ...draft.assignments[0], date: '2026-12-02' });
-  assert.ok(validateRoster(draft, d).issues.some(i => i.code === 'CONSECUTIVE_DAY_LIMIT'));
+  assert.ok(validateRoster(draft, d).issues.some(i => i.code === 'REST_PERIOD'));
 });
 
 test('replacements rank by paid hours, not days', () => {
@@ -35,4 +35,12 @@ test('times copied by an older release are flagged and fixed by an administrator
   assert.equal(flagged.originalUnknown, true);
   assert.equal(flagged.original, undefined);
   assert.deepEqual(applyOriginal(flagged, { start: '10:00', end: '19:00' }), { id: 'x', start: '10:00', end: '19:00' });
+});
+
+test('rest is checked across the month boundary with the previous shift times', () => {
+  const d = data({ start: '06:00', end: '14:00' });
+  d.neighbours = [{ employeeId: 'b', date: '2026-11-30', shift: { start: '22:00', end: '02:00' } }];
+  const draft = { month: '2026-12', status: 'DRAFT', demandRows: [], version: 1, assignments: [] };
+  assert.throws(() => applyAssignmentEdit(draft, { date: '2026-12-01', employeeId: 'b', bundleId: 'u', data: d }), /minimum rest/);
+  assert.ok(!generateRoster({ month: '2026-12', data: d }).assignments.some(x => x.employeeId === 'b' && x.date === '2026-12-01'));
 });

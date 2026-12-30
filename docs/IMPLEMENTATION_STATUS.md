@@ -26,3 +26,6 @@ Generation balances paid minutes for linked shifts; fairness figures and replace
 
 ## Rest and ranking
 Minimum rest hours apply in the app (generation, manual edits, replacements, validation), not in the database publication guard, and not across months. Replacement ranking and a paid-hour range use linked shifts. Shift times copied by releases before Phase 6 are flagged for manual correction; ones Phase 6 already saved as originals cannot be detected. Overlap cannot occur with one shift under 24 h per person per day. Team-specific shifts are not implemented.
+
+## 022 rest and team shifts
+Rest is calculated from actual intervals, including neighbouring published months, in the app and at publication. Team restrictions use current membership and apply to linked shifts only. Supersedes the earlier rest and team notes. Not run against PostgreSQL or a browser. Apply 022 before using this code. Leave policies, ledger and multi-level approval are not implemented.
