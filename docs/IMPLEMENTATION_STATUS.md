@@ -11,3 +11,6 @@ The roster still lives in the JSONB workspace with its own employees and shifts.
 
 ## Not implemented
 Leave policies, balances, partial days, approval chains; attendance; scheduler use of employee and shift records; department and team rosters; dashboards; notifications; reports.
+
+## Identity mapping (018)
+The roster owner's Org Admin confirms links on the Identity mapping page. A link wins over the employee ID; unlinked people still match by unique ID. Leave and inactive status flow through it. Shifts, department and team scope do not yet. Changing a link does not recheck an already published roster. Status applies to whichever month is being scheduled, including past months. Not run against PostgreSQL or a browser. Apply 018 before using this code.

@@ -44,16 +44,33 @@ export async function mountLeave(root, client, toast, orgId) {
 }
 
 // Matches on employee ID only, never on names. Ambiguous or missing IDs are reported, not guessed.
-export function syncLeave(requests, records, rosterEmployees, absences) {
-  const result = absences.filter(a => a.source !== 'LEAVE_REQUEST'), unmatched = new Set();
+export function syncLeave(requests, records, rosterEmployees, absences, mappings = [], month) {
+  const result = absences.filter(a => !['LEAVE_REQUEST', 'EMPLOYEE_STATUS'].includes(a.source)), unmatched = new Set();
   for (const r of requests.filter(x => x.status === 'APPROVED')) {
     const record = records.find(p => p.id === r.employee_id);
-    const matches = rosterEmployees.filter(e => record && String(e.code).trim().toUpperCase() === record.employee_code);
+    const matches = rosterMatches(record, rosterEmployees, mappings);
     if (matches.length !== 1) { unmatched.add(record?.employee_code ?? r.employee_id); continue; }
     for (let t = Date.parse(r.start_date); t <= Date.parse(r.end_date); t += 864e5) {
       const date = new Date(t).toISOString().slice(0, 10), employeeId = matches[0].id;
       if (!result.some(a => a.employeeId === employeeId && a.date === date)) result.push({ id: `leave-${r.id}-${date}`, employeeId, date, type: 'LEAVE', source: 'LEAVE_REQUEST' });
     }
   }
+  // Inactive people are unavailable for the whole month being scheduled.
+  for (const record of month ? records.filter(p => ['INACTIVE', 'SUSPENDED', 'RESIGNED', 'ARCHIVED'].includes(p.status)) : []) {
+    const matches = rosterMatches(record, rosterEmployees, mappings);
+    if (matches.length !== 1) continue;
+    for (let t = Date.parse(`${month}-01`); new Date(t).toISOString().startsWith(month); t += 864e5) {
+      const date = new Date(t).toISOString().slice(0, 10), employeeId = matches[0].id;
+      if (!result.some(a => a.employeeId === employeeId && a.date === date)) result.push({ id: `status-${record.id}-${date}`, employeeId, date, type: 'INACTIVE', source: 'EMPLOYEE_STATUS' });
+    }
+  }
   return { absences: result, unmatched: [...unmatched] };
+}
+
+// Same rule as the database guard: a confirmed mapping wins, otherwise the employee ID of an unmapped person.
+function rosterMatches(record, rosterEmployees, mappings) {
+  if (!record) return [];
+  const mapped = mappings.find(m => m.employee_id === record.id);
+  return rosterEmployees.filter(e => mapped ? e.id === mapped.roster_employee_id
+    : String(e.code).trim().toUpperCase() === record.employee_code && !mappings.some(m => m.roster_employee_id === e.id));
 }
