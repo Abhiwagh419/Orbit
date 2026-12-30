@@ -5,3 +5,6 @@ Balances are the sum of `leave_ledger` entries, which cannot be edited or delete
 Accrual is run by HR or an Org Admin from the Leave page and is safe to repeat. It credits each whole period at its start to employees active on that date, with no proration. A capped period is recorded as zero so it is not granted later. No scheduler is configured.
 
 Not implemented: carry-forward, expiry, partial days, approval levels, leave notifications. Not run against PostgreSQL or a browser.
+
+## 024 corrections
+Leave types are TRACKED (default, including existing ones), UNTRACKED or DISABLED. Policies are editable, with optional proration by calendar days from the joining or start date. Approved leave without a deduction is reconciled once, by HR or an Org Admin, as deducted or already in the opening balance; reconciliation is irreversible. Moving a start date earlier grants earlier periods on the next run. Deductions still count calendar days.

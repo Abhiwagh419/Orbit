@@ -32,3 +32,6 @@ Rest is calculated from actual intervals, including neighbouring published month
 
 ## 023 leave ledger
 Policies, accrual and ledger: see docs/LEAVE.md. Unverified.
+
+## 024 leave corrections
+See docs/LEAVE.md. Unverified. Calendars, carry-forward, expiry, partial days, approval levels and notifications are not implemented.

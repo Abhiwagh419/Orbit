@@ -12,9 +12,14 @@ export function balances(entries) {
   return [...rows.values()];
 }
 
+// Approved, balance-tracked leave that has no ledger decision yet.
+export function unreconciled(requests, entries, types) {
+  return requests.filter(r => r.status === 'APPROVED' && types.find(t => t.id === r.leave_type_id)?.tracking !== 'UNTRACKED' && !entries.some(e => e.request_id === r.id));
+}
+
 export async function mountLedger(host, client, toast, orgId, { types, people, hr, reload }) {
   const read = async t => { const { data, error } = await client.from(t).select('*').eq('organization_id', orgId); if (error) throw error; return data; };
-  const [policies, entries] = await Promise.all([read('leave_policies'), read('leave_ledger')]);
+  const [policies, entries] = await Promise.all([read('leave_policies'), read('leave_ledger')]), requests = await read('leave_requests');
   const name = (list, id, key = 'name') => list.find(x => x.id === id)?.[key] ?? '—';
   const options = (list, key = 'name') => list.map(x => `<option value="${esc(x.id)}">${esc(x[key])}</option>`).join('');
   const table = (head, body) => `<div style="overflow-x:auto"><table style="width:100%;text-align:left"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${body || `<tr><td colspan="${head.length}">Nothing yet.</td></tr>`}</tbody></table></div>`;
@@ -23,10 +28,12 @@ export async function mountLedger(host, client, toast, orgId, { types, people, h
     balances(entries).map(r => `<tr><td>${esc(name(people, r.employee_id, 'full_name'))}</td><td>${esc(name(types, r.leave_type_id))}</td>${[r.OPENING_BALANCE, r.ACCRUAL, -r.LEAVE_DEDUCTION, r.REVERSAL, r.ADJUSTMENT, r.available].map(v => `<td>${v}</td>`).join('')}</tr>`).join(''))}
     <h3>Ledger</h3><input type="search" placeholder="Filter by employee, type, kind or date" aria-label="Filter ledger">${table(['Date', 'Employee', 'Type', 'Kind', 'Days', 'Note'],
     [...entries].sort((a, b) => b.effective_on.localeCompare(a.effective_on) || b.id - a.id).map(e => `<tr data-entry><td>${esc(e.effective_on)}</td><td>${esc(name(people, e.employee_id, 'full_name'))}</td><td>${esc(name(types, e.leave_type_id))}</td><td>${esc(e.kind)}</td><td>${esc(e.amount)}</td><td>${esc(e.note)}</td></tr>`).join(''))}
-    <h3>Policies</h3><ul>${policies.map(p => `<li>${esc(p.name)}: ${esc(name(types, p.leave_type_id))}, ${esc(p.amount)} days ${esc(p.frequency.toLowerCase())}, cap ${esc(p.max_balance ?? 'none')}, from ${esc(p.starts_on)}, ${p.active ? 'active' : 'inactive'} ${hr ? `<button type="button" data-toggle="${esc(p.id)}">${p.active ? 'Deactivate' : 'Activate'}</button>` : ''}</li>`).join('') || '<li>No policies. Leave types without one are not balance-checked.</li>'}</ul>
-    ${hr ? `<form data-policy><select name="leave_type_id" aria-label="Leave type" required>${options(types)}</select> <input name="name" placeholder="Policy name" aria-label="Policy name" required> <select name="frequency" aria-label="Frequency"><option>MONTHLY</option><option>QUARTERLY</option><option>ANNUAL</option></select> <input type="number" name="amount" step="0.25" min="0.25" placeholder="Days per period" aria-label="Days per period" required> <input type="number" name="max_balance" step="0.25" min="0.25" placeholder="Cap" aria-label="Maximum balance"> <label>Starts <input type="date" name="starts_on" required></label> <label><input type="checkbox" name="allow_negative"> Allow negative</label> <button>Add policy</button></form>
+    <h3>Policies</h3><ul>${policies.map(p => `<li>${esc(p.name)}: ${esc(name(types, p.leave_type_id))}, ${esc(p.amount)} days ${esc(p.frequency.toLowerCase())}, cap ${esc(p.max_balance ?? 'none')}, from ${esc(p.starts_on)}, ${p.active ? 'active' : 'inactive'} ${hr ? `<button type="button" data-toggle="${esc(p.id)}">${p.active ? 'Deactivate' : 'Activate'}</button> <button type="button" data-edit="${esc(p.id)}">Edit</button>` : ''}</li>`).join('') || '<li>No policies. Leave types without one are not balance-checked.</li>'}</ul>
+    ${hr ? `<form data-policy><select name="leave_type_id" aria-label="Leave type" required>${options(types)}</select> <input name="name" placeholder="Policy name" aria-label="Policy name" required> <select name="frequency" aria-label="Frequency"><option>MONTHLY</option><option>QUARTERLY</option><option>ANNUAL</option></select> <input type="number" name="amount" step="0.25" min="0.25" placeholder="Days per period" aria-label="Days per period" required> <input type="number" name="max_balance" step="0.25" min="0.25" placeholder="Cap" aria-label="Maximum balance"> <label>Starts <input type="date" name="starts_on" required></label> <label><input type="checkbox" name="allow_negative"> Allow negative</label> <label><input type="checkbox" name="prorate"> Prorate</label> <label>Ends <input type="date" name="ends_on"></label> <select name="employment_types" multiple aria-label="Employment types (none means all)"><option>FULL_TIME</option><option>PART_TIME</option><option>CONTRACT</option><option>TEMPORARY</option><option>INTERN</option></select> <button>Add policy</button></form>
     <form data-entry-form><select name="employee_id" aria-label="Employee" required>${options(people, 'full_name')}</select> <select name="leave_type_id" aria-label="Leave type" required>${options(types)}</select> <select name="kind" aria-label="Kind"><option>OPENING_BALANCE</option><option>ADJUSTMENT</option></select> <input type="number" name="amount" step="0.25" placeholder="Days" aria-label="Days" required> <input name="note" placeholder="Reason" aria-label="Reason" required> <button>Post entry</button></form>
-    <button type="button" data-accrue>Run accrual up to today</button>` : ''}`;
+    <button type="button" data-accrue>Run accrual up to today</button>
+    <h3>Balance tracking</h3><ul>${types.map(t => `<li>${esc(t.name)} <select data-tracking="${esc(t.id)}" aria-label="Tracking for ${esc(t.name)}">${['TRACKED', 'UNTRACKED', 'DISABLED'].map(v => `<option ${t.tracking === v ? 'selected' : ''}>${v}</option>`).join('')}</select></li>`).join('')}</ul>
+    <h3>Approved leave without a deduction</h3><ul>${unreconciled(requests, entries, types).map(r => `<li>${esc(name(people, r.employee_id, 'full_name'))}, ${esc(r.start_date)} to ${esc(r.end_date)} <button type="button" data-rec="${esc(r.id)}" data-deduct="true">Deduct now</button> <button type="button" data-rec="${esc(r.id)}" data-deduct="false">Already in opening balance</button></li>`).join('') || '<li>None.</li>'}</ul>` : ''}`;
   host.append(box);
   const run = async work => {
     const { error } = await work();
@@ -39,7 +46,33 @@ export async function mountLedger(host, client, toast, orgId, { types, people, h
     const v = Object.fromEntries(new FormData(e.target));
     run(() => client.from(target).insert({ ...v, ...extra(v), organization_id: orgId }));
   });
-  submit('[data-policy]', 'leave_policies', v => ({ max_balance: v.max_balance || null, allow_negative: v.allow_negative === 'on' }));
+  let editing = null;
+  const form = box.querySelector('[data-policy]');
+  form?.addEventListener('submit', e => {
+    e.preventDefault();
+    const data = new FormData(form), kinds = data.getAll('employment_types'), v = Object.fromEntries(data);
+    const row = { name: v.name, frequency: v.frequency, amount: v.amount, starts_on: v.starts_on, ends_on: v.ends_on || null, max_balance: v.max_balance || null,
+      allow_negative: v.allow_negative === 'on', prorate: v.prorate === 'on', employment_types: kinds.length ? kinds : null };
+    if (editing && !confirm('Past entries stay unchanged. An earlier start date can grant earlier periods on the next run. Save?')) return;
+    run(() => editing ? client.from('leave_policies').update(row).eq('id', editing) : client.from('leave_policies').insert({ ...row, leave_type_id: v.leave_type_id, organization_id: orgId }));
+  });
+  box.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => {
+    const p = policies.find(x => x.id === b.dataset.edit), f = form.elements;
+    editing = p.id;
+    for (const k of ['name', 'frequency', 'amount', 'starts_on', 'ends_on', 'max_balance']) f[k].value = p[k] ?? '';
+    f.allow_negative.checked = p.allow_negative; f.prorate.checked = p.prorate;
+    for (const o of f.employment_types.options) o.selected = p.employment_types?.includes(o.value) ?? false;
+    f.leave_type_id.value = p.leave_type_id; f.leave_type_id.disabled = true;
+    form.querySelector('button').textContent = 'Save policy';
+    f.name.focus();
+  }));
+  box.querySelectorAll('[data-tracking]').forEach(el => el.addEventListener('change', () => {
+    if (confirm(`Set this leave type to ${el.value}?`)) run(() => client.from('leave_types').update({ tracking: el.value }).eq('id', el.dataset.tracking));
+    else reload();
+  }));
+  box.querySelectorAll('[data-rec]').forEach(b => b.addEventListener('click', () => {
+    if (confirm(`${b.textContent}? This cannot be changed.`)) run(() => client.rpc('reconcile_leave', { p_request: b.dataset.rec, p_deduct: b.dataset.deduct === 'true' }));
+  }));
   submit('[data-entry-form]', 'leave_ledger', () => ({}));
   box.querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', () => {
     const p = policies.find(x => x.id === b.dataset.toggle);

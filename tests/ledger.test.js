@@ -8,3 +8,11 @@ test('balances are rebuilt from ledger entries', () => {
   assert.equal(row.available, 6);
   assert.equal(row.LEAVE_DEDUCTION, -3);
 });
+
+test('only approved, tracked leave without a ledger entry needs reconciliation', async () => {
+  const { unreconciled } = await import('../src/ledger.js');
+  const request = (id, leave_type_id, status = 'APPROVED') => ({ id, leave_type_id, status });
+  const found = unreconciled([request('a', 't'), request('b', 't'), request('c', 'u'), request('d', 't', 'PENDING')],
+    [{ request_id: 'b' }], [{ id: 't', tracking: 'TRACKED' }, { id: 'u', tracking: 'UNTRACKED' }]);
+  assert.deepEqual(found.map(r => r.id), ['a']);
+});
