@@ -98,8 +98,12 @@ function optimizeMonthAssignments(slots,employees,data,strategy){
     const eIndex=employeeIndex.get(item.employee.id);
     for(let unit=0;unit<maxLoad;unit++)addFlowEdge(graph,dayOutStart+index,unitNode(eIndex,unit),1,0);
   });
+  // Each further day costs in proportion to the shift's paid time, so paid hours balance. Equal or unknown lengths behave as before.
+  const paid=employees.map(e=>data.shifts?.find(s=>s.id===e.shiftId)?.paidMinutes),known=paid.filter(m=>m>0);
+  const reference=known.reduce((sum,m)=>sum+m,0)/(known.length||1);
   employees.forEach((employee,eIndex)=>{
-    for(let unit=0;unit<maxLoad;unit++)addFlowEdge(graph,unitNode(eIndex,unit),sink,1,unit*250);
+    const weight=paid[eIndex]>0?paid[eIndex]/reference:1;
+    for(let unit=0;unit<maxLoad;unit++)addFlowEdge(graph,unitNode(eIndex,unit),sink,1,Math.round(unit*250*weight));
   });
 
   // Use shortest paths to add assignments while keeping the costs valid.

@@ -20,3 +20,6 @@ Eligibility follows the status effective date and joining date; every status exc
 
 ## Shift links and status order (020)
 Set up on the Shifts page (roster owner's Org Admin). Once a roster shift is linked, its people need an employee record, eligibility and a matching department, or they are unavailable; times, breaks and paid minutes are copied onto the roster shift. Unlinked shifts behave as before. The scheduler is day-based: shift times do not affect optimization or overlap. Shifts have no team restriction. Removing a link keeps the copied times. A status correction moving an effective date later does not retract the earlier entry. Not run against PostgreSQL or a browser. Apply 020 before using this code.
+
+## Paid-time balance and fixes (021)
+Generation balances paid minutes for linked shifts; fairness figures and replacement ranking still count days. Removing a link restores roster times, except links already applied by the previous release (times stay, paid minutes are cleared). No minimum-rest rule. Apply 021 after 020.

@@ -22,9 +22,11 @@ export function syncShifts(data, db, month, absences) {
       if (!result.some(a => a.employeeId === e.id && a.date === date)) result.push({ id: `shift-${e.id}-${date}`, employeeId: e.id, date, type: 'SHIFT_INELIGIBLE', source: 'SHIFT' });
     }
   }
-  const shifts = data.shifts.map(s => {
-    const def = db.shifts.find(d => d.id === db.links.find(l => l.roster_shift_id === s.id)?.shift_id);
-    return def ? { ...s, start: def.start_time.slice(0, 5), end: def.end_time.slice(0, 5), breakMinutes: def.break_minutes, paidMinutes: def.paid_minutes } : s;
+  // Rebuilt from the roster's own times on every sync, so removing a link leaves nothing stale.
+  const shifts = data.shifts.map(({ original, breakMinutes, paidMinutes, ...own }) => {
+    const base = { ...own, ...original };
+    const def = db.shifts.find(d => d.id === db.links.find(l => l.roster_shift_id === base.id)?.shift_id);
+    return def ? { ...base, original: { start: base.start, end: base.end }, start: def.start_time.slice(0, 5), end: def.end_time.slice(0, 5), breakMinutes: def.break_minutes, paidMinutes: def.paid_minutes } : base;
   });
   return { absences: result, shifts, problems };
 }
