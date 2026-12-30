@@ -25,3 +25,6 @@ Implemented in code, unverified. Phase 4 shifts, attendance, leave, roster integ
 
 ## Shifts (014)
 Definitions, overnight hours and eligibility, implemented but not run against PostgreSQL or a browser. Not used by the roster scheduler. No dated shift assignments or team-specific shifts. Apply after 013.
+
+## Leave (015, apply after 014)
+Leave types, requests, single-step approval (supervisor, department manager, HR or admin), overlap prevention, no self-approval. No balances, policies, partial days or approval chains. Approved leave does NOT reach the roster scheduler. Unverified against PostgreSQL and a browser.
