@@ -19,7 +19,7 @@ export async function mountDepartments(root, client, toast, orgId) {
     const member = check(await client.from('org_members').select('organization_id,role').eq('user_id', auth.user.id).eq('organization_id', orgId).eq('active', true))[0];
     if (!member) { host.textContent = 'You no longer have access to this organization.'; return; }
     const rows = check(await client.from('departments').select('*').eq('organization_id', member.organization_id).order('name'));
-    if (!['ORG_ADMIN', 'HR_MANAGER', 'DEPARTMENT_MANAGER'].includes(member.role)) { host.textContent = 'No screens are available for your role yet.'; return; }
+    if (!['ORG_ADMIN', 'HR_MANAGER', 'DEPARTMENT_MANAGER'].includes(member.role)) { host.textContent = 'Department screens are not available for your role. See Teams.'; return; }
     const admin = member.role === 'ORG_ADMIN';
     const inOrg = table => client.from(table).select('*').eq('organization_id', member.organization_id);
     const managers = admin ? check(await inOrg('org_members').eq('role', 'DEPARTMENT_MANAGER').eq('active', true)) : [];

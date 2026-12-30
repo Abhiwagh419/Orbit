@@ -360,3 +360,5 @@ Set **Max days in a row** (1–31, blank for no limit) beside the roster month. 
 SQL test (scratch database only): `TEST_DATABASE_URL=... npm test`. Rollback: `supabase/rollback/008_consecutive_day_limit.down.sql`.
 
 Organization roles, sign-in and migrations 009–010: see docs/DEPARTMENTS.md (it supersedes earlier manager-only statements).
+
+Teams: see docs/TEAMS.md.
