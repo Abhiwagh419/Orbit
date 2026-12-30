@@ -49,6 +49,15 @@ function employeeUnavailable(employee,date,data){
   return null;
 }
 function dayLimit(data){const n=data.settings?.maxConsecutiveDays;return Number.isInteger(n)&&n>=1&&n<=31?n:null;}
+function paidMinutes(data,employee){return data.shifts?.find(s=>s.id===employee?.shiftId)?.paidMinutes;}
+// Each person has one shift, so too little rest between two days means they cannot work both.
+export function restLimited(data,employeeId){
+  const hours=data.settings?.minRestHours,shift=data.shifts?.find(s=>s.id===data.employees.find(e=>e.id===employeeId)?.shiftId);
+  if(!(hours>0)||!shift?.start||!shift?.end)return false;
+  const at=t=>Number(t.slice(0,2))*60+Number(t.slice(3,5));
+  return 1440-((at(shift.end)-at(shift.start)+1440)%1440)<hours*60;
+}
+function runLimit(data,employeeId){return restLimited(data,employeeId)?1:dayLimit(data);}
 function runThrough(assignments,employeeId,date){
   const worked=new Set(assignments.filter(a=>a.employeeId===employeeId).map(a=>a.date));
   const step=(d,n)=>new Date(Date.parse(`${d}T12:00:00Z`)+n*864e5).toISOString().slice(0,10);
@@ -99,7 +108,7 @@ function optimizeMonthAssignments(slots,employees,data,strategy){
     for(let unit=0;unit<maxLoad;unit++)addFlowEdge(graph,dayOutStart+index,unitNode(eIndex,unit),1,0);
   });
   // Each further day costs in proportion to the shift's paid time, so paid hours balance. Equal or unknown lengths behave as before.
-  const paid=employees.map(e=>data.shifts?.find(s=>s.id===e.shiftId)?.paidMinutes),known=paid.filter(m=>m>0);
+  const paid=employees.map(e=>paidMinutes(data,e)),known=paid.filter(m=>m>0);
   const reference=known.reduce((sum,m)=>sum+m,0)/(known.length||1);
   employees.forEach((employee,eIndex)=>{
     const weight=paid[eIndex]>0?paid[eIndex]/reference:1;
@@ -146,9 +155,9 @@ export function generateRoster({month,data,overrides=[],strategy='BALANCED_SLA'}
   }
   let optimized=optimizeMonthAssignments(slots,employees,data,strategy),limited=false;
   // Block each day that breaks the run limit, then solve again. Every pass removes candidates, so it ends.
-  for(const limit=dayLimit(data);limit;){
+  for(;;){
     const banned=new Set();
-    for(const {id} of employees){
+    for(const {id} of employees){const limit=runLimit(data,id);if(!limit)continue;
       const worked=new Set(optimized.matches.filter(m=>m.employee.id===id).map(m=>m.slot.date));
       let run=0;for(const date of dates){run=worked.has(date)?run+1:0;if(run>limit){banned.add(`${id}|${date}`);run=0;}}
     }
@@ -215,11 +224,12 @@ export function validateRoster(roster,data){
   }
   const limit=dayLimit(data);
   if(!limit&&data.settings?.maxConsecutiveDays!=null)issues.push({severity:'HARD',code:'INVALID_DAY_LIMIT',message:'Max days in a row must be a whole number from 1 to 31.'});
-  if(limit)for(const employee of data.employees){
+  for(const employee of data.employees){
+    const limit=runLimit(data,employee.id);if(!limit)continue;
     let run=0;
     for(const date of monthDates(roster.month)){
       run=assignedByDay.has(`${employee.id}|${date}`)?run+1:0;
-      if(run>limit)issues.push({severity:'HARD',code:'CONSECUTIVE_DAY_LIMIT',date,employeeId:employee.id,message:`${employee.name} works ${run} days in a row; the limit is ${limit}.`});
+      if(run>limit)issues.push({severity:'HARD',code:'CONSECUTIVE_DAY_LIMIT',date,employeeId:employee.id,message:`${employee.name} works ${run} days in a row; the limit is ${limit}${restLimited(data,employee.id)?' (minimum rest period)':''}.`});
     }
   }
   const unique=[];const seen=new Set();for(const issue of issues){const k=[issue.code,issue.date,issue.employeeId,issue.bundleId,issue.processId].join('|');if(!seen.has(k)){seen.add(k);unique.push(issue);}}
@@ -234,7 +244,7 @@ export function applyAssignmentEdit(roster,{date,employeeId,bundleId,data}){
   const active=getDemand(bundle,brand,date,data,buildOverrideMap(roster.overrides||[])).activeProcesses;
   if(!active.length)throw new Error('This process bundle is not operating on the selected date.');
   if(!active.every(pid=>data.eligibility.some(e=>e.employeeId===employeeId&&e.bundleId===bundleId&&e.processId===pid)))throw new Error('This employee is not eligible for every active process in this bundle.');
-  if(dayLimit(data)&&runThrough(next.assignments,employeeId,date)>dayLimit(data))throw new Error(`${employee.name} would exceed the limit of ${dayLimit(data)} working days in a row.`);
+  const run=runLimit(data,employeeId);if(run&&runThrough(next.assignments,employeeId,date)>run)throw new Error(`${employee.name} would exceed ${run} working days in a row${restLimited(data,employeeId)?' (minimum rest period)':''}.`);
   next.assignments.push({id:`${date}:${bundleId}:${employeeId}:manual`,date,employeeId,brandId:brand.id,bundleId,processIds:active,slotNo:99,locked:true,source:'MANUAL'});
   for(const row of next.demandRows.filter(r=>r.date===date&&r.bundleId===bundleId)) row.assigned=next.assignments.filter(a=>a.date===date&&a.bundleId===bundleId&&row.processIds.some(p=>a.processIds.includes(p))).length;
   next.validation=validateRoster(next,data);next.issues=next.validation.issues;next.demandRows=next.validation.demandRows;next.version++;
@@ -271,13 +281,14 @@ export function recommendReplacements({roster,data,date,employeeId=null,bundleId
   if(!active.length)return [];
   const assignedToday=new Set(roster.assignments.filter(a=>a.date===date).map(a=>a.employeeId));
   const monthlyLoad=new Map(data.employees.map(e=>[e.id,roster.assignments.filter(a=>a.employeeId===e.id).length]));
-  const candidates=data.employees.filter(employee=>employee.isRostered&&employee.id!==employeeId&&!assignedToday.has(employee.id)&&!employeeUnavailable(employee,date,data)&&(!dayLimit(data)||runThrough(roster.assignments,employee.id,date)<=dayLimit(data))&&active.every(pid=>data.eligibility.some(el=>el.employeeId===employee.id&&el.bundleId===bundleId&&el.processId===pid)));
+  const candidates=data.employees.filter(employee=>employee.isRostered&&employee.id!==employeeId&&!assignedToday.has(employee.id)&&!employeeUnavailable(employee,date,data)&&(!runLimit(data,employee.id)||runThrough(roster.assignments,employee.id,date)<=runLimit(data,employee.id))&&active.every(pid=>data.eligibility.some(el=>el.employeeId===employee.id&&el.bundleId===bundleId&&el.processId===pid)));
   return candidates.map(employee=>{
     const tiers=active.map(pid=>data.eligibility.find(el=>el.employeeId===employee.id&&el.bundleId===bundleId&&el.processId===pid)?.tier??'RELIEF');
     const tier=tiers.includes('PRIMARY')?0:tiers.includes('BACKUP')?1:2;
     const load=monthlyLoad.get(employee.id)||0;
     const samePod=employee.podId===brand.podId;
-    const score=tier*10000+load*100+(samePod?0:10);
+    const linked=data.employees.map(e=>paidMinutes(data,e)).filter(m=>m>0),weight=(paidMinutes(data,employee)>0?paidMinutes(data,employee)*linked.length/linked.reduce((a,b)=>a+b,0):1);
+    const score=tier*10000+Math.round(load*weight*100)+(samePod?0:10);
     const reasons=[tier===0?'Primary eligible':tier===1?'Backup eligible':'Relief eligible',`${load} assignments this month`,samePod?'Same operational pod':'Cross-pod support'];
     return {employee,score,load,tier:tier===0?'PRIMARY':tier===1?'BACKUP':'RELIEF',reasons};
   }).sort((a,b)=>a.score-b.score||a.employee.name.localeCompare(b.employee.name)).slice(0,Math.max(1,Math.min(20,limit)));
@@ -307,11 +318,12 @@ export function analyzeChangeImpact({roster,data,change}){
 // Calculate how assignments are spread across employees.
 export function calculateFairnessMetrics(roster,data){
   const employees=data.employees.filter(e=>e.isRostered);
-  const loads=employees.map(employee=>({employeeId:employee.id,name:employee.name,assignments:roster.assignments.filter(a=>a.employeeId===employee.id).length}));
+  const loads=employees.map(employee=>({employeeId:employee.id,name:employee.name,assignments:roster.assignments.filter(a=>a.employeeId===employee.id).length})).map(x=>{const m=paidMinutes(data,employees.find(e=>e.id===x.employeeId));return{...x,paidHours:m>0?x.assignments*m/60:null};});
+  const hours=loads.map(x=>x.paidHours).filter(h=>h!==null),paidHourRange=hours.length?Math.max(...hours)-Math.min(...hours):null;
   const values=loads.map(x=>x.assignments),average=values.length?values.reduce((sum,n)=>sum+n,0)/values.length:0;
   const variance=values.length?values.reduce((sum,n)=>sum+(n-average)**2,0)/values.length:0;
   const sorted=[...values].sort((a,b)=>a-b);
-  return {loads:loads.sort((a,b)=>b.assignments-a.assignments||a.name.localeCompare(b.name)),average:Number(average.toFixed(2)),minimum:sorted[0]??0,maximum:sorted.at(-1)??0,range:(sorted.at(-1)??0)-(sorted[0]??0),standardDeviation:Number(Math.sqrt(variance).toFixed(2))};
+  return {paidHourRange,loads:loads.sort((a,b)=>b.assignments-a.assignments||a.name.localeCompare(b.name)),average:Number(average.toFixed(2)),minimum:sorted[0]??0,maximum:sorted.at(-1)??0,range:(sorted.at(-1)??0)-(sorted[0]??0),standardDeviation:Number(Math.sqrt(variance).toFixed(2))};
 }
 
 // Replace an employee in a draft and check the roster again.

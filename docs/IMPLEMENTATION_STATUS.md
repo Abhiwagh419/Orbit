@@ -23,3 +23,6 @@ Set up on the Shifts page (roster owner's Org Admin). Once a roster shift is lin
 
 ## Paid-time balance and fixes (021)
 Generation balances paid minutes for linked shifts; fairness figures and replacement ranking still count days. Removing a link restores roster times, except links already applied by the previous release (times stay, paid minutes are cleared). No minimum-rest rule. Apply 021 after 020.
+
+## Rest and ranking
+Minimum rest hours apply in the app (generation, manual edits, replacements, validation), not in the database publication guard, and not across months. Replacement ranking and a paid-hour range use linked shifts. Shift times copied by releases before Phase 6 are flagged for manual correction; ones Phase 6 already saved as originals cannot be detected. Overlap cannot occur with one shift under 24 h per person per day. Team-specific shifts are not implemented.

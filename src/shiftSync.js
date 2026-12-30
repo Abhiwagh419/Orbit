@@ -23,10 +23,12 @@ export function syncShifts(data, db, month, absences) {
     }
   }
   // Rebuilt from the roster's own times on every sync, so removing a link leaves nothing stale.
-  const shifts = data.shifts.map(({ original, breakMinutes, paidMinutes, ...own }) => {
-    const base = { ...own, ...original };
+  const shifts = data.shifts.map(({ original, originalUnknown, breakMinutes, paidMinutes, ...own }) => {
+    // Copies made before originals were kept cannot be recovered, so they are flagged, never guessed.
+    const unknown = originalUnknown || (!original && paidMinutes != null);
+    const base = { ...own, ...original, ...(unknown ? { originalUnknown: true } : {}) };
     const def = db.shifts.find(d => d.id === db.links.find(l => l.roster_shift_id === base.id)?.shift_id);
-    return def ? { ...base, original: { start: base.start, end: base.end }, start: def.start_time.slice(0, 5), end: def.end_time.slice(0, 5), breakMinutes: def.break_minutes, paidMinutes: def.paid_minutes } : base;
+    return def ? { ...base, ...(unknown ? {} : { original: { start: base.start, end: base.end } }), start: def.start_time.slice(0, 5), end: def.end_time.slice(0, 5), breakMinutes: def.break_minutes, paidMinutes: def.paid_minutes } : base;
   });
   return { absences: result, shifts, problems };
 }
@@ -42,9 +44,14 @@ export async function mountShiftLinks(host, client, toast, orgId, roster, defini
   box.innerHTML = `<h3>Roster shift links</h3><ul>${roster.data.shifts.map(s => {
     const link = links.find(l => l.roster_shift_id === s.id);
     return `<li data-row="${esc(s.id)}">${esc(s.name)} (${esc(s.start)}–${esc(s.end)}): ${link ? `${esc(definitions.find(d => d.id === link.shift_id)?.name)} <button type="button" data-unlink="${esc(link.id)}">Remove</button>`
-      : `<select aria-label="Shift for ${esc(s.name)}"><option value="">Not linked</option>${free.map(d => `<option value="${esc(d.id)}">${esc(d.code)} ${esc(d.name)}</option>`).join('')}</select> <button type="button" data-link>Confirm</button>`}</li>`;
+      : `<select aria-label="Shift for ${esc(s.name)}"><option value="">Not linked</option>${free.map(d => `<option value="${esc(d.id)}">${esc(d.code)} ${esc(d.name)}</option>`).join('')}</select> <button type="button" data-link>Confirm</button>`}${s.originalUnknown ? ` <span>Original times unknown.</span> <input type="time" aria-label="Original start"> <input type="time" aria-label="Original end"> <button type="button" data-fix>Set original times</button>` : ''}</li>`;
   }).join('')}</ul><h4>Eligibility problems</h4><ul>${problems.map(p => `<li>${esc(p)}</li>`).join('') || '<li>None among linked shifts.</li>'}</ul>`;
   host.append(box);
+  box.querySelectorAll('[data-fix]').forEach(b => b.addEventListener('click', async () => {
+    const row = b.closest('li'), [start, end] = [...row.querySelectorAll('input')].map(i => i.value);
+    if (!start || !end) return toast('Enter both times.');
+    roster.setOriginal(row.dataset.row, { start, end }); await reload();
+  }));
   const save = async (rosterShift, work) => {
     const ids = new Set(roster.data.employees.filter(e => e.shiftId === rosterShift).map(e => e.id));
     const used = roster.schedule?.assignments.filter(a => ids.has(a.employeeId)).length ?? 0;
@@ -58,4 +65,8 @@ export async function mountShiftLinks(host, client, toast, orgId, roster, defini
     if (shift_id) save(row.dataset.row, () => client.from('shift_identity').insert({ organization_id: orgId, roster_shift_id: row.dataset.row, shift_id }));
   }));
   box.querySelectorAll('[data-unlink]').forEach(b => b.addEventListener('click', () => save(b.closest('li').dataset.row, () => client.from('shift_identity').delete().eq('id', b.dataset.unlink))));
+}
+
+export function applyOriginal({ originalUnknown, ...shift }, times) {
+  return shift.paidMinutes != null ? { ...shift, original: times } : { ...shift, ...times };
 }
