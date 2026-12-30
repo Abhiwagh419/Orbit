@@ -358,3 +358,5 @@ The assessment also asks for a short 2–3 sentence approach note in the submiss
 Set **Max days in a row** (1–31, blank for no limit) beside the roster month. Run `supabase/migrations/008_consecutive_day_limit.sql` after 007 so publication enforces it in the database. The limit is counted within one month. When it applies, the schedule is a heuristic, not a proven optimum.
 
 SQL test (scratch database only): `TEST_DATABASE_URL=... npm test`. Rollback: `supabase/rollback/008_consecutive_day_limit.down.sql`.
+
+Organization roles, sign-in and migrations 009–010: see docs/DEPARTMENTS.md (it supersedes earlier manager-only statements).

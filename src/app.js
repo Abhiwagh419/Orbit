@@ -7,6 +7,8 @@ import { supabase } from './supabase.js';
 const cloudStateId = 'primary-workspace';
 let authenticatedUser = null;
 let authenticatedProfile = null;
+let organizationMemberships = [];
+let selectedOrganizationId = null;
 let authBootstrapComplete = false;
 let cloudSaveTimer = null;
 let cloudSavePromise = Promise.resolve();
@@ -33,7 +35,49 @@ async function establishSession(session){
     .maybeSingle();
   if(error) throw error;
   if(!profile) throw new Error('Your account has no Orbit profile. Ask the workspace administrator to provision your profile.');
-  if(profile.role!=='MANAGER') throw new Error('Access denied. This Orbit workspace currently requires the MANAGER role.');
+  setOrgOnly(profile.role!=='MANAGER');
+  if(orgOnly){
+    const {data:members,error:memberError}=await supabase
+      .from('org_members')
+      .select('organization_id,role')
+      .eq('user_id',session.user.id)
+      .eq('active',true);
+
+    if(memberError) throw memberError;
+    if(!members?.length) throw new Error('Access denied. Your account has no active Orbit organization membership.');
+
+    const organizationIds=[...new Set(members.map(m=>m.organization_id))];
+    const {data:organizations,error:organizationError}=await supabase
+      .from('organizations')
+      .select('id,name')
+      .in('id',organizationIds);
+
+    if(organizationError) throw organizationError;
+
+    organizationMemberships=members.map(member=>{
+      const organization=organizations?.find(org=>org.id===member.organization_id);
+      if(!organization) throw new Error('An organization linked to your membership could not be loaded.');
+      return {...member,name:organization.name};
+    });
+
+    selectedOrganizationId=organizationMemberships.length===1
+      ? organizationMemberships[0].organization_id
+      : null;
+
+    authenticatedProfile=profile;
+    cloudHydrated=false;
+    $('#authLoading').hidden=true;
+    $('#authScreen').hidden=true;
+    $('.app-shell').hidden=false;
+    $$('.profile b').forEach(el=>el.textContent=profile.full_name||session.user.email);
+    $('#userEmail').textContent=session.user.email||'';
+
+    currentView='departments';
+    setHeading();
+    $$('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.view===currentView));
+    renderOrganizationDepartments();
+    return;
+  }
   authenticatedProfile=profile;
   await loadWorkspaceState();
   $('#authLoading').hidden=true;
@@ -59,7 +103,7 @@ async function signIn(event){
   }catch(error){
     console.error('Orbit sign-in failed:',error);
     await supabase.auth.signOut().catch(()=>{});
-    authenticatedUser=null;authenticatedProfile=null;cloudHydrated=false;cloudRevision=0;cloudConflict=false;
+    authenticatedUser=null;authenticatedProfile=null;cloudHydrated=false;cloudRevision=0;cloudConflict=false;organizationMemberships=[];selectedOrganizationId=null;
     setAuthMessage(error.message||'Unable to sign in. Please try again.');
   }finally{setAuthBusy(false);}
 }
@@ -70,7 +114,7 @@ async function signOut(){
   catch(error){showToast(`Sign out paused because changes could not be saved: ${error.message}`);return;}
   const {error}=await supabase.auth.signOut();
   if(error){showToast(`Sign out failed: ${error.message}`);return;}
-  authenticatedUser=null;authenticatedProfile=null;cloudHydrated=false;cloudRevision=0;cloudConflict=false;
+  authenticatedUser=null;authenticatedProfile=null;cloudHydrated=false;cloudRevision=0;cloudConflict=false;organizationMemberships=[];selectedOrganizationId=null;
   $('.app-shell').hidden=true;$('#authScreen').hidden=false;
   $('#loginPassword').value='';setAuthMessage('You have been signed out.',false);
 }
@@ -81,7 +125,7 @@ async function bootOrbit(){
   // Subscribe before reading the persisted session so auth changes cannot be missed.
   supabase.auth.onAuthStateChange((event)=>{
     if(event==='SIGNED_OUT'){
-      authenticatedUser=null;authenticatedProfile=null;cloudHydrated=false;cloudRevision=0;cloudConflict=false;
+      authenticatedUser=null;authenticatedProfile=null;cloudHydrated=false;cloudRevision=0;cloudConflict=false;organizationMemberships=[];selectedOrganizationId=null;
       $('.app-shell').hidden=true;
       if(authBootstrapComplete){
         $('#authLoading').hidden=true;
@@ -100,7 +144,7 @@ async function bootOrbit(){
     if(data.session) await establishSession(data.session);
   }catch(error){
     console.error('Orbit session bootstrap failed:',error);
-    authenticatedUser=null;authenticatedProfile=null;cloudHydrated=false;cloudRevision=0;cloudConflict=false;
+    authenticatedUser=null;authenticatedProfile=null;cloudHydrated=false;cloudRevision=0;cloudConflict=false;organizationMemberships=[];selectedOrganizationId=null;
     setAuthMessage(error.message||'Unable to restore your session.');
     await supabase.auth.signOut().catch(()=>{});
   }finally{
@@ -210,7 +254,7 @@ function metric(label,value,note,icon,good=false){return `<div class="card metri
 function panelHead(title,sub='',action=''){return `<div class="panel-head"><div><h3>${title}</h3>${sub?`<p>${sub}</p>`:''}</div>${action}</div>`;}
 function viewHeading(view){const m={departments:['Departments','Create and archive departments.','ORGANIZATION'],overview:['Roster overview','A clear view of staffing health across your brands, pods and processes.','OPERATIONS CONTROL CENTER'],roster:['Monthly roster','Review daily assignments, weekly offs and employee availability.','SCHEDULE MANAGEMENT'],coverage:['Coverage intelligence','Track required staffing against assigned capacity across the month.','SERVICE LEVEL MONITORING'],team:['Team & allocation','Your workforce, reporting pods and process-level eligibility.','WORKFORCE DIRECTORY'],changes:['Changes & validation','Review conflicts, record availability changes and protect roster quality.','CONTROL & GOVERNANCE']};return m[view];}
 function setHeading(){const [title,sub,eyebrow]=viewHeading(currentView);$('#pageTitle').textContent=title;$('#pageSubtitle').textContent=sub;$('#eyebrow').textContent=eyebrow;$('#crumb').textContent=title;}
-function render(){$('#maxDays').value=state.data.settings?.maxConsecutiveDays??'';setHeading();$('#monthPicker').value=state.month;$$('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.view===currentView));const root=$('#viewRoot');root.innerHTML=({overview:renderOverview,roster:renderRoster,coverage:renderCoverage,team:renderTeam,changes:renderChanges,departments:()=>''})[currentView]();bindViewActions();if(currentView==='departments')mountDepartments(root,supabase,showToast);}
+function render(){$('#maxDays').value=state.data.settings?.maxConsecutiveDays??'';setHeading();$('#monthPicker').value=state.month;$$('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.view===currentView));const root=$('#viewRoot');root.innerHTML=({overview:renderOverview,roster:renderRoster,coverage:renderCoverage,team:renderTeam,changes:renderChanges,departments:()=>''})[currentView]();bindViewActions();if(currentView==='departments')renderOrganizationDepartments();}
 function renderOverview(){const r=ensureRoster(),s=rosterSummary(r),brands=state.data.brands.filter(b=>b.isActive),pods=state.data.pods;
   const singleResource=brands.filter(b=>state.data.bundles.filter(x=>x.brandId===b.id).length===1).length;const multiResource=brands.length-singleResource;const rosteredCount=state.data.employees.filter(e=>e.isRostered).length;
   const coverage=brands.map(b=>{const rows=r.demandRows.filter(x=>x.brandId===b.id);const req=rows.reduce((a,x)=>a+x.demand,0),got=rows.reduce((a,x)=>a+Math.min(x.assigned,x.demand),0);return {brand:b,req,got,pct:req?Math.round(got/req*100):100};}).sort((a,b)=>a.pct-b.pct).slice(0,7);
@@ -286,7 +330,28 @@ function bindViewActions(){
   $$('[data-jump-date]').forEach(b=>b.addEventListener('click',()=>{const date=b.dataset.jumpDate;rosterDisplayMode='weekly';rosterWeekIndex=Math.floor(((Number(date.slice(-2))-1)+firstWeekdayOffset())/7);render();}));
   $$('[data-cell-date]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.cellAssignment)removeRosterAssignment(b.dataset.cellAssignment);else openAssignment(b.dataset.cellDate,b.dataset.cellEmployee);}));
 }
-function navigate(view){currentView=view;render();}
+let orgOnly=false;
+
+function renderOrganizationDepartments(){
+  const selected=organizationMemberships.find(m=>m.organization_id===selectedOrganizationId);
+  $('#syncStatus').textContent=selected
+    ? selected.role.replaceAll('_',' ')
+    : 'Select organization';
+
+  mountDepartments(
+    $('#viewRoot'),
+    supabase,
+    showToast,
+    organizationMemberships,
+    selectedOrganizationId,
+    nextId=>{
+      selectedOrganizationId=nextId;
+      renderOrganizationDepartments();
+    }
+  );
+}
+function setOrgOnly(on){orgOnly=on;if(!on&&currentView==='departments')currentView='overview';$$('.nav-item:not([data-view=departments]),.heading-actions,#resetBtn').forEach(el=>el.style.display=on?'none':'');}
+function navigate(view){if(orgOnly&&view!=='departments')return;currentView=view;render();}
 function refreshAfterConfiguration(message){archivePublishedRoster();state.roster=null;ensureRoster();save();render();showToast(message);}
 function removeRosterAssignment(id){if(!confirm('Remove this assignment? Coverage will be recalculated and may block publication.'))return;try{state.roster=removeAssignment(state.roster,id,state.data);audit('Roster assignment removed',`Assignment ${id}`);save();render();showToast('Assignment removed and roster revalidated.');}catch(err){showToast(err.message);}}
 function action(name){if(name==='compare-plans'){planComparison=compareRosterPlans({month:state.month,data:state.data,overrides:state.overrides});render();showToast('Four scheduling strategies compared.');}if(name==='clear-plan-comparison'){planComparison=null;render();}if(name==='load-demo')loadAssessmentDemo();if(name==='generate')generate();if(name==='absence')openAbsence();if(name==='publish')publish();if(name==='export')exportCsv();if(name==='revalidate')revalidate();if(name==='allocation')openAllocation();if(name==='add-employee')openMasterDialog('employee');if(name==='add-brand')openMasterDialog('brand');if(name==='add-pod')openMasterDialog('pod');if(name==='add-process')openMasterDialog('process');if(name==='demand-override')openDemandOverride();}
