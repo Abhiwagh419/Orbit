@@ -19,7 +19,7 @@ export function unreconciled(requests, entries, types) {
 
 export async function mountLedger(host, client, toast, orgId, { types, people, hr, reload }) {
   const read = async t => { const { data, error } = await client.from(t).select('*').eq('organization_id', orgId); if (error) throw error; return data; };
-  const [policies, entries] = await Promise.all([read('leave_policies'), read('leave_ledger')]), requests = await read('leave_requests');
+  const [policies, entries] = await Promise.all([read('leave_policies'), read('leave_ledger')]), requests = await read('leave_requests'), holidays = await read('org_holidays'), departments = await read('departments');
   const name = (list, id, key = 'name') => list.find(x => x.id === id)?.[key] ?? '—';
   const options = (list, key = 'name') => list.map(x => `<option value="${esc(x.id)}">${esc(x[key])}</option>`).join('');
   const table = (head, body) => `<div style="overflow-x:auto"><table style="width:100%;text-align:left"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${body || `<tr><td colspan="${head.length}">Nothing yet.</td></tr>`}</tbody></table></div>`;
@@ -29,11 +29,12 @@ export async function mountLedger(host, client, toast, orgId, { types, people, h
     <h3>Ledger</h3><input type="search" placeholder="Filter by employee, type, kind or date" aria-label="Filter ledger">${table(['Date', 'Employee', 'Type', 'Kind', 'Days', 'Note'],
     [...entries].sort((a, b) => b.effective_on.localeCompare(a.effective_on) || b.id - a.id).map(e => `<tr data-entry><td>${esc(e.effective_on)}</td><td>${esc(name(people, e.employee_id, 'full_name'))}</td><td>${esc(name(types, e.leave_type_id))}</td><td>${esc(e.kind)}</td><td>${esc(e.amount)}</td><td>${esc(e.note)}</td></tr>`).join(''))}
     <h3>Policies</h3><ul>${policies.map(p => `<li>${esc(p.name)}: ${esc(name(types, p.leave_type_id))}, ${esc(p.amount)} days ${esc(p.frequency.toLowerCase())}, cap ${esc(p.max_balance ?? 'none')}, from ${esc(p.starts_on)}, ${p.active ? 'active' : 'inactive'} ${hr ? `<button type="button" data-toggle="${esc(p.id)}">${p.active ? 'Deactivate' : 'Activate'}</button> <button type="button" data-edit="${esc(p.id)}">Edit</button>` : ''}</li>`).join('') || '<li>No policies. Leave types without one are not balance-checked.</li>'}</ul>
-    ${hr ? `<form data-policy><select name="leave_type_id" aria-label="Leave type" required>${options(types)}</select> <input name="name" placeholder="Policy name" aria-label="Policy name" required> <select name="frequency" aria-label="Frequency"><option>MONTHLY</option><option>QUARTERLY</option><option>ANNUAL</option></select> <input type="number" name="amount" step="0.25" min="0.25" placeholder="Days per period" aria-label="Days per period" required> <input type="number" name="max_balance" step="0.25" min="0.25" placeholder="Cap" aria-label="Maximum balance"> <label>Starts <input type="date" name="starts_on" required></label> <label><input type="checkbox" name="allow_negative"> Allow negative</label> <label><input type="checkbox" name="prorate"> Prorate</label> <label>Ends <input type="date" name="ends_on"></label> <select name="employment_types" multiple aria-label="Employment types (none means all)"><option>FULL_TIME</option><option>PART_TIME</option><option>CONTRACT</option><option>TEMPORARY</option><option>INTERN</option></select> <button>Add policy</button></form>
+    ${hr ? `<form data-policy><select name="leave_type_id" aria-label="Leave type" required>${options(types)}</select> <input name="name" placeholder="Policy name" aria-label="Policy name" required> <select name="frequency" aria-label="Frequency"><option>MONTHLY</option><option>QUARTERLY</option><option>ANNUAL</option></select> <input type="number" name="amount" step="0.25" min="0.25" placeholder="Days per period" aria-label="Days per period" required> <input type="number" name="max_balance" step="0.25" min="0.25" placeholder="Cap" aria-label="Maximum balance"> <label>Starts <input type="date" name="starts_on" required></label> <label><input type="checkbox" name="allow_negative"> Allow negative</label> <label><input type="checkbox" name="prorate"> Prorate</label> <label>Ends <input type="date" name="ends_on"></label> <select name="employment_types" multiple aria-label="Employment types (none means all)"><option>FULL_TIME</option><option>PART_TIME</option><option>CONTRACT</option><option>TEMPORARY</option><option>INTERN</option></select> <label>Deduct <select name="deduction"><option value="SCHEDULED_WORKDAYS">Scheduled workdays (recommended)</option><option value="WORKING_DAYS">Working days</option><option value="CALENDAR_DAYS">Calendar days</option></select></label> <label>Working days <select name="work_days" multiple>${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d, i) => `<option value="${i + 1}">${d}</option>`).join('')}</select></label> <label>No published roster <select name="unscheduled_fallback"><option value="REJECT">Block approval</option><option value="WORKING_DAYS">Use working days</option></select></label> <label><input type="checkbox" name="exclude_holidays"> Exclude holidays</label> <button>Add policy</button></form>
     <form data-entry-form><select name="employee_id" aria-label="Employee" required>${options(people, 'full_name')}</select> <select name="leave_type_id" aria-label="Leave type" required>${options(types)}</select> <select name="kind" aria-label="Kind"><option>OPENING_BALANCE</option><option>ADJUSTMENT</option></select> <input type="number" name="amount" step="0.25" placeholder="Days" aria-label="Days" required> <input name="note" placeholder="Reason" aria-label="Reason" required> <button>Post entry</button></form>
     <button type="button" data-accrue>Run accrual up to today</button>
     <h3>Balance tracking</h3><ul>${types.map(t => `<li>${esc(t.name)} <select data-tracking="${esc(t.id)}" aria-label="Tracking for ${esc(t.name)}">${['TRACKED', 'UNTRACKED', 'DISABLED'].map(v => `<option ${t.tracking === v ? 'selected' : ''}>${v}</option>`).join('')}</select></li>`).join('')}</ul>
     <h3>Approved leave without a deduction</h3><ul>${unreconciled(requests, entries, types).map(r => `<li>${esc(name(people, r.employee_id, 'full_name'))}, ${esc(r.start_date)} to ${esc(r.end_date)} <button type="button" data-rec="${esc(r.id)}" data-deduct="true">Deduct now</button> <button type="button" data-rec="${esc(r.id)}" data-deduct="false">Already in opening balance</button></li>`).join('') || '<li>None.</li>'}</ul>` : ''}`;
+  box.insertAdjacentHTML('beforeend', `<h3>Holidays</h3><ul>${[...holidays].sort((a, b) => a.holiday_date.localeCompare(b.holiday_date)).map(h => `<li>${esc(h.holiday_date)} ${esc(h.name)} (${esc(h.department_id ? name(departments, h.department_id) : 'all departments')})${h.active ? '' : ', inactive'} ${hr ? `<button type="button" data-holiday="${esc(h.id)}">${h.active ? 'Deactivate' : 'Activate'}</button>` : ''}</li>`).join('') || '<li>No holidays entered.</li>'}</ul>${hr ? `<form data-holiday-form><input type="date" name="holiday_date" aria-label="Holiday date" required> <input name="name" placeholder="Holiday name" aria-label="Holiday name" required> <input name="description" placeholder="Description" aria-label="Description"> <select name="department_id" aria-label="Department"><option value="">All departments</option>${options(departments)}</select> <button>Add holiday</button></form>` : ''}`);
   host.append(box);
   const run = async work => {
     const { error } = await work();
@@ -52,7 +53,8 @@ export async function mountLedger(host, client, toast, orgId, { types, people, h
     e.preventDefault();
     const data = new FormData(form), kinds = data.getAll('employment_types'), v = Object.fromEntries(data);
     const row = { name: v.name, frequency: v.frequency, amount: v.amount, starts_on: v.starts_on, ends_on: v.ends_on || null, max_balance: v.max_balance || null,
-      allow_negative: v.allow_negative === 'on', prorate: v.prorate === 'on', employment_types: kinds.length ? kinds : null };
+      allow_negative: v.allow_negative === 'on', prorate: v.prorate === 'on', employment_types: kinds.length ? kinds : null,
+      deduction: v.deduction, unscheduled_fallback: v.unscheduled_fallback, exclude_holidays: v.exclude_holidays === 'on', work_days: data.getAll('work_days').length ? data.getAll('work_days').map(Number) : null };
     if (editing && !confirm('Past entries stay unchanged. An earlier start date can grant earlier periods on the next run. Save?')) return;
     run(() => editing ? client.from('leave_policies').update(row).eq('id', editing) : client.from('leave_policies').insert({ ...row, leave_type_id: v.leave_type_id, organization_id: orgId }));
   });
@@ -60,7 +62,8 @@ export async function mountLedger(host, client, toast, orgId, { types, people, h
     const p = policies.find(x => x.id === b.dataset.edit), f = form.elements;
     editing = p.id;
     for (const k of ['name', 'frequency', 'amount', 'starts_on', 'ends_on', 'max_balance']) f[k].value = p[k] ?? '';
-    f.allow_negative.checked = p.allow_negative; f.prorate.checked = p.prorate;
+    f.allow_negative.checked = p.allow_negative; f.exclude_holidays.checked = p.exclude_holidays; f.deduction.value = p.deduction; f.unscheduled_fallback.value = p.unscheduled_fallback;
+    for (const o of f.work_days.options) o.selected = p.work_days?.includes(Number(o.value)) ?? false; f.prorate.checked = p.prorate;
     for (const o of f.employment_types.options) o.selected = p.employment_types?.includes(o.value) ?? false;
     f.leave_type_id.value = p.leave_type_id; f.leave_type_id.disabled = true;
     form.querySelector('button').textContent = 'Save policy';
@@ -72,6 +75,11 @@ export async function mountLedger(host, client, toast, orgId, { types, people, h
   }));
   box.querySelectorAll('[data-rec]').forEach(b => b.addEventListener('click', () => {
     if (confirm(`${b.textContent}? This cannot be changed.`)) run(() => client.rpc('reconcile_leave', { p_request: b.dataset.rec, p_deduct: b.dataset.deduct === 'true' }));
+  }));
+  submit('[data-holiday-form]', 'org_holidays', v => ({ department_id: v.department_id || null }));
+  box.querySelectorAll('[data-holiday]').forEach(b => b.addEventListener('click', () => {
+    const h = holidays.find(x => x.id === b.dataset.holiday);
+    if (confirm(`${h.active ? 'Deactivate' : 'Activate'} ${h.name}? Past deductions are not changed.`)) run(() => client.from('org_holidays').update({ active: !h.active }).eq('id', h.id));
   }));
   submit('[data-entry-form]', 'leave_ledger', () => ({}));
   box.querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', () => {

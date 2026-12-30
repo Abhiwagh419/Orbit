@@ -28,7 +28,7 @@ export async function mountLeave(root, client, toast, orgId) {
     const save = async work => {
       if (busy) return; busy = true;
       try { check(await work()); toast('Saved.'); await mountLeave(root, client, toast, orgId); }
-      catch (e) { toast(e.message === 'INSUFFICIENT_BALANCE' ? 'Not enough leave balance to approve this.' : e.code === '23P01' ? 'These dates overlap another request.' : e.code === '23505' ? 'That code already exists.' : e.message); busy = false; }
+      catch (e) { toast(e.message === 'ROSTER_NOT_PUBLISHED' ? 'No published roster covers these dates for this employee. Publish it or set a fallback in the policy.' : e.message === 'INSUFFICIENT_BALANCE' ? 'Not enough leave balance to approve this.' : e.code === '23P01' ? 'These dates overlap another request.' : e.code === '23505' ? 'That code already exists.' : e.message); busy = false; }
     };
     const submit = (selector, table, extra) => host.querySelector(selector)?.addEventListener('submit', e => {
       e.preventDefault();

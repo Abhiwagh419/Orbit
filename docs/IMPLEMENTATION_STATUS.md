@@ -35,3 +35,6 @@ Policies, accrual and ledger: see docs/LEAVE.md. Unverified.
 
 ## 024 leave corrections
 See docs/LEAVE.md. Unverified. Calendars, carry-forward, expiry, partial days, approval levels and notifications are not implemented.
+
+## 025 calendars
+See docs/LEAVE.md. Unverified. Carry-forward, expiry, partial days, approval chains and notifications are not implemented.

@@ -8,3 +8,6 @@ Not implemented: carry-forward, expiry, partial days, approval levels, leave not
 
 ## 024 corrections
 Leave types are TRACKED (default, including existing ones), UNTRACKED or DISABLED. Policies are editable, with optional proration by calendar days from the joining or start date. Approved leave without a deduction is reconciled once, by HR or an Org Admin, as deducted or already in the opening balance; reconciliation is irreversible. Moving a start date earlier grants earlier periods on the next run. Deductions still count calendar days.
+
+## 025 deduction calendars
+Each policy deducts calendar days, working days (chosen weekdays) or scheduled workdays (published roster, matched by mapping or employee ID). Holidays are excluded only if the policy says so. Without a published roster for every month requested, approval is blocked or uses the working-day fallback. Existing policies stay on calendar days. A zero-day request records a zero deduction. Later roster or holiday changes do not alter posted entries. No per-employee working calendars or team holidays.
