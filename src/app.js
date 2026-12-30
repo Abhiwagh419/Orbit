@@ -1,3 +1,4 @@
+import { toCsv } from './csv.js';
 import { seedData, createEmptyWorkspaceData } from './data.js';
 import { generateRoster, validateRoster, rosterSummary, applyAssignmentEdit, removeAssignment, monthDates, recommendReplacements, calculateFairnessMetrics, replaceAssignment, analyzeChangeImpact, compareRosterPlans, classifyRosterRisks, getSchedulingStrategies } from './engine.js';
 import { supabase } from './supabase.js';
@@ -394,7 +395,7 @@ $('#masterForm').addEventListener('submit',e=>{e.preventDefault();const f=new Fo
     $('#masterDialog').close();refreshAfterConfiguration('Master data saved. Draft regenerated and validated.');
   }catch(err){showToast(err.message);}
 });
-function exportCsv(){const r=ensureRoster();const lines=[['Date','Employee code','Employee','Pod','Brand','Processes','Assignment source','Locked']];for(const a of r.assignments){const e=getEmployee(a.employeeId);lines.push([a.date,e?.code??'',e?.name??'',getPod(e?.podId)?.name??'',getBrand(a.brandId)?.name??'',a.processIds.map(processName).join('; '),a.source,a.locked?'Yes':'No']);}for(const m of r.dayMarks){const e=getEmployee(m.employeeId);lines.push([m.date,e?.code??'',e?.name??'',getPod(e?.podId)?.name??'','','',m.status,'']);}const csv=lines.map(row=>row.map(v=>`"${String(v).replaceAll('"','""')}"`).join(',')).join('\r\n');const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`smart-roster-${state.month}.csv`;a.click();URL.revokeObjectURL(url);showToast('CSV export prepared.');}
+function exportCsv(){const r=ensureRoster();const lines=[['Date','Employee code','Employee','Pod','Brand','Processes','Assignment source','Locked']];for(const a of r.assignments){const e=getEmployee(a.employeeId);lines.push([a.date,e?.code??'',e?.name??'',getPod(e?.podId)?.name??'',getBrand(a.brandId)?.name??'',a.processIds.map(processName).join('; '),a.source,a.locked?'Yes':'No']);}for(const m of r.dayMarks){const e=getEmployee(m.employeeId);lines.push([m.date,e?.code??'',e?.name??'',getPod(e?.podId)?.name??'','','',m.status,'']);}const csv=toCsv(lines);const blob=new Blob([csv],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`smart-roster-${state.month}.csv`;a.click();URL.revokeObjectURL(url);showToast('CSV export prepared.');}
 $('#generateBtn').addEventListener('click',generate);
 $('#monthPicker').addEventListener('change',()=>{archivePublishedRoster();state.month=$('#monthPicker').value;state.roster=null;filters={pod:'all',brand:'all',process:'all',employee:'all'};rosterWeekIndex=0;selectedRosterEmployee=null;ensureRoster();save();render();});
 $('#resetBtn').addEventListener('click',resetToCleanWorkspace);

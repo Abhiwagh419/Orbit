@@ -218,7 +218,7 @@ export function rosterSummary(roster){
 }
 
 export function removeAssignment(roster,assignmentId,data){
-  if(roster.status==='PUBLISHED')throw new Error('Published rosters are immutable.');
+  if(roster.status==='PUBLISHED'||roster.status==='ARCHIVED')throw new Error('Published and archived rosters are immutable.');
   const target=roster.assignments.find(a=>a.id===assignmentId);
   if(!target)throw new Error('Assignment no longer exists.');
   const next=structuredClone(roster);
