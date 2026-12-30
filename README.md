@@ -352,3 +352,9 @@ After that, I would move scheduling and full validation to a trusted server-side
 - **Approach note:** [`docs/approach-note.md`](docs/approach-note.md)
 
 The assessment also asks for a short 2–3 sentence approach note in the submission email. The separate approach note in the repository provides more detail about the model, scheduling method, assumptions and implementation trade-offs.
+
+## Consecutive working-day limit
+
+Set **Max days in a row** (1–31, blank for no limit) beside the roster month. Run `supabase/migrations/008_consecutive_day_limit.sql` after 007 so publication enforces it in the database. The limit is counted within one month. When it applies, the schedule is a heuristic, not a proven optimum.
+
+SQL test (scratch database only): `TEST_DATABASE_URL=... npm test`. Rollback: `supabase/rollback/008_consecutive_day_limit.down.sql`.

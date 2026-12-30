@@ -48,6 +48,14 @@ function employeeUnavailable(employee,date,data){
   if(absence)return absence.type;
   return null;
 }
+function dayLimit(data){const n=data.settings?.maxConsecutiveDays;return Number.isInteger(n)&&n>=1&&n<=31?n:null;}
+function runThrough(assignments,employeeId,date){
+  const worked=new Set(assignments.filter(a=>a.employeeId===employeeId).map(a=>a.date));
+  const step=(d,n)=>new Date(Date.parse(`${d}T12:00:00Z`)+n*864e5).toISOString().slice(0,10);
+  let run=1;for(const n of [-1,1])for(let d=step(date,n);worked.has(d);d=step(d,n))run++;
+  return run;
+}
+export function limitChangeBlocked(roster,limit){return roster?.status==='PUBLISHED'&&limit!=null&&roster.assignments.some(a=>runThrough(roster.assignments,a.employeeId,a.date)>limit);}
 function addFlowEdge(graph,from,to,capacity,cost){
   const forward={to,rev:graph[to].length,cap:capacity,cost,initialCap:capacity};
   const reverse={to:from,rev:graph[from].length,cap:0,cost:-cost,initialCap:0};
@@ -132,14 +140,26 @@ export function generateRoster({month,data,overrides=[],strategy='BALANCED_SLA'}
       for(let n=0;n<demand;n++)slots.push({date,bundle,brand,activeProcesses,slotNo:n+1,candidates,priority:demand*10+activeProcesses.length});
     }
   }
-  const optimized=optimizeMonthAssignments(slots,employees,data,strategy);
+  let optimized=optimizeMonthAssignments(slots,employees,data,strategy),limited=false;
+  // Block each day that breaks the run limit, then solve again. Every pass removes candidates, so it ends.
+  for(const limit=dayLimit(data);limit;){
+    const banned=new Set();
+    for(const {id} of employees){
+      const worked=new Set(optimized.matches.filter(m=>m.employee.id===id).map(m=>m.slot.date));
+      let run=0;for(const date of dates){run=worked.has(date)?run+1:0;if(run>limit){banned.add(`${id}|${date}`);run=0;}}
+    }
+    if(!banned.size)break;
+    limited=true;
+    for(const slot of slots)slot.candidates=slot.candidates.filter(e=>!banned.has(`${e.id}|${slot.date}`));
+    optimized=optimizeMonthAssignments(slots,employees,data,strategy);
+  }
   const demandRowByKey=new Map(demandRows.map(row=>[`${row.date}|${row.bundleId}`,row]));
   for(const {slot,employee} of optimized.matches){
     assignments.push({id:`${slot.date}:${slot.bundle.id}:${employee.id}`,date:slot.date,employeeId:employee.id,brandId:slot.brand.id,bundleId:slot.bundle.id,processIds:slot.activeProcesses,slotNo:slot.slotNo,locked:false,source:'GENERATED'});
     const row=demandRowByKey.get(`${slot.date}|${slot.bundle.id}`);if(row)row.assigned++;
   }
   for(const row of demandRows)if(row.assigned<row.demand)issues.push({severity:'HARD',code:'COVERAGE_GAP',date:row.date,brandId:row.brandId,bundleId:row.bundleId,processIds:row.processIds,message:`${data.brands.find(brand=>brand.id===row.brandId)?.name??row.brandId}: ${row.processIds.join(', ')} needs ${row.demand} staff; only ${row.assigned} assigned.`});
-  const roster={id:`draft-${month}`,month,status:'DRAFT',strategy,assignments,dayMarks,demandRows,issues,createdAt:new Date().toISOString(),version:1,overrides,optimization:{algorithm:'MONTH_WIDE_MIN_COST_MAX_FLOW',objective:'MAXIMUM_COVERAGE_THEN_ELIGIBILITY_RISK_AND_CONVEX_MONTHLY_LOAD',filledSlots:optimized.flow,requestedSlots:slots.length,unfilledSlots:slots.length-optimized.flow,objectiveCost:optimized.cost,optimality:'OPTIMAL_FOR_ENCODED_LINEAR_COST_MODEL'}};
+  const roster={id:`draft-${month}`,month,status:'DRAFT',strategy,assignments,dayMarks,demandRows,issues,createdAt:new Date().toISOString(),version:1,overrides,optimization:{algorithm:'MONTH_WIDE_MIN_COST_MAX_FLOW',objective:'MAXIMUM_COVERAGE_THEN_ELIGIBILITY_RISK_AND_CONVEX_MONTHLY_LOAD',filledSlots:optimized.flow,requestedSlots:slots.length,unfilledSlots:slots.length-optimized.flow,objectiveCost:optimized.cost,optimality:limited?'HEURISTIC_UNDER_CONSECUTIVE_DAY_LIMIT':'OPTIMAL_FOR_ENCODED_LINEAR_COST_MODEL'}};
   const validation=validateRoster(roster,data);roster.issues=validation.issues;roster.validation=validation;roster.demandRows=validation.demandRows;
   return roster;
 }
@@ -189,10 +209,13 @@ export function validateRoster(roster,data){
     row.assigned=counts.length?Math.min(...counts):0;
     for(let i=0;i<row.processIds.length;i++){const p=row.processIds[i],count=counts[i];if(count<row.demand)issues.push({severity:'HARD',code:'INSUFFICIENT_COVERAGE',date:row.date,brandId:row.brandId,bundleId:row.bundleId,processId:p,message:`${brands.get(row.brandId)?.name??row.brandId} · ${p.toUpperCase()} has ${count}/${row.demand} required staff.`});}
   }
-  const dateSet=new Set(roster.demandRows.map(r=>r.date));
-  for(const employee of data.employees.filter(e=>e.isRostered)){
+  const limit=dayLimit(data);
+  if(!limit&&data.settings?.maxConsecutiveDays!=null)issues.push({severity:'HARD',code:'INVALID_DAY_LIMIT',message:'Max days in a row must be a whole number from 1 to 31.'});
+  if(limit)for(const employee of data.employees){
+    let run=0;
     for(const date of monthDates(roster.month)){
-      if(employeeUnavailable(employee,date,data)==='WEEKLY_OFF'&&assignedByDay.has(`${employee.id}|${date}`))issues.push({severity:'HARD',code:'WEEKLY_OFF_CONFLICT',date,employeeId:employee.id,message:`${employee.name} is scheduled on their weekly off.`});
+      run=assignedByDay.has(`${employee.id}|${date}`)?run+1:0;
+      if(run>limit)issues.push({severity:'HARD',code:'CONSECUTIVE_DAY_LIMIT',date,employeeId:employee.id,message:`${employee.name} works ${run} days in a row; the limit is ${limit}.`});
     }
   }
   const unique=[];const seen=new Set();for(const issue of issues){const k=[issue.code,issue.date,issue.employeeId,issue.bundleId,issue.processId].join('|');if(!seen.has(k)){seen.add(k);unique.push(issue);}}
@@ -207,6 +230,7 @@ export function applyAssignmentEdit(roster,{date,employeeId,bundleId,data}){
   const active=getDemand(bundle,brand,date,data,buildOverrideMap(roster.overrides||[])).activeProcesses;
   if(!active.length)throw new Error('This process bundle is not operating on the selected date.');
   if(!active.every(pid=>data.eligibility.some(e=>e.employeeId===employeeId&&e.bundleId===bundleId&&e.processId===pid)))throw new Error('This employee is not eligible for every active process in this bundle.');
+  if(dayLimit(data)&&runThrough(next.assignments,employeeId,date)>dayLimit(data))throw new Error(`${employee.name} would exceed the limit of ${dayLimit(data)} working days in a row.`);
   next.assignments.push({id:`${date}:${bundleId}:${employeeId}:manual`,date,employeeId,brandId:brand.id,bundleId,processIds:active,slotNo:99,locked:true,source:'MANUAL'});
   for(const row of next.demandRows.filter(r=>r.date===date&&r.bundleId===bundleId)) row.assigned=next.assignments.filter(a=>a.date===date&&a.bundleId===bundleId&&row.processIds.some(p=>a.processIds.includes(p))).length;
   next.validation=validateRoster(next,data);next.issues=next.validation.issues;next.demandRows=next.validation.demandRows;next.version++;
@@ -243,7 +267,7 @@ export function recommendReplacements({roster,data,date,employeeId=null,bundleId
   if(!active.length)return [];
   const assignedToday=new Set(roster.assignments.filter(a=>a.date===date).map(a=>a.employeeId));
   const monthlyLoad=new Map(data.employees.map(e=>[e.id,roster.assignments.filter(a=>a.employeeId===e.id).length]));
-  const candidates=data.employees.filter(employee=>employee.isRostered&&employee.id!==employeeId&&!assignedToday.has(employee.id)&&!employeeUnavailable(employee,date,data)&&active.every(pid=>data.eligibility.some(el=>el.employeeId===employee.id&&el.bundleId===bundleId&&el.processId===pid)));
+  const candidates=data.employees.filter(employee=>employee.isRostered&&employee.id!==employeeId&&!assignedToday.has(employee.id)&&!employeeUnavailable(employee,date,data)&&(!dayLimit(data)||runThrough(roster.assignments,employee.id,date)<=dayLimit(data))&&active.every(pid=>data.eligibility.some(el=>el.employeeId===employee.id&&el.bundleId===bundleId&&el.processId===pid)));
   return candidates.map(employee=>{
     const tiers=active.map(pid=>data.eligibility.find(el=>el.employeeId===employee.id&&el.bundleId===bundleId&&el.processId===pid)?.tier??'RELIEF');
     const tier=tiers.includes('PRIMARY')?0:tiers.includes('BACKUP')?1:2;
