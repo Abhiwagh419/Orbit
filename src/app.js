@@ -217,7 +217,7 @@ async function loadWorkspaceState(){
   }
   localStorage.setItem(storeKey,JSON.stringify(state));
   cloudConflict=false;
-  cloudHydrated=true;
+  cloudHydrated=true;queueMicrotask(syncLeaveView);
 }
 
 function audit(action,detail){state.auditLog ||= [];state.auditLog.unshift({id:`evt-${Date.now()}-${Math.random().toString(16).slice(2,7)}`,at:new Date().toISOString(),action,detail});state.auditLog=state.auditLog.slice(0,250);}
@@ -238,7 +238,7 @@ function metric(label,value,note,icon,good=false){return `<div class="card metri
 function panelHead(title,sub='',action=''){return `<div class="panel-head"><div><h3>${title}</h3>${sub?`<p>${sub}</p>`:''}</div>${action}</div>`;}
 function viewHeading(view){const m={leave:['Leave','Requests and approvals.','WORKFORCE'],shifts:['Shifts','Shift definitions and eligibility.','ORGANIZATION'],employees:['Employees','Employee directory and records.','ORGANIZATION'],teams:['Teams','Teams, leads, supervisors and members.','ORGANIZATION'],departments:['Departments','Create and archive departments.','ORGANIZATION'],overview:['Roster overview','A clear view of staffing health across your brands, pods and processes.','OPERATIONS CONTROL CENTER'],roster:['Monthly roster','Review daily assignments, weekly offs and employee availability.','SCHEDULE MANAGEMENT'],coverage:['Coverage intelligence','Track required staffing against assigned capacity across the month.','SERVICE LEVEL MONITORING'],team:['Team & allocation','Your workforce, reporting pods and process-level eligibility.','WORKFORCE DIRECTORY'],changes:['Changes & validation','Review conflicts, record availability changes and protect roster quality.','CONTROL & GOVERNANCE']};return m[view];}
 function setHeading(){const [title,sub,eyebrow]=viewHeading(currentView);$('#pageTitle').textContent=title;$('#pageSubtitle').textContent=sub;$('#eyebrow').textContent=eyebrow;$('#crumb').textContent=title;}
-function render(){$('#maxDays').value=state.data.settings?.maxConsecutiveDays??'';setHeading();$('#monthPicker').value=state.month;$$('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.view===currentView));const root=$('#viewRoot');root.innerHTML=({overview:renderOverview,roster:renderRoster,coverage:renderCoverage,team:renderTeam,changes:renderChanges,departments:()=>'',teams:()=>'',employees:()=>'',shifts:()=>'',leave:()=>''})[currentView]();bindViewActions();if(currentView==='departments')mountDepartments(root,supabase,showToast,activeOrg);if(currentView==='employees')mountEmployees(root,supabase,showToast,activeOrg);if(currentView==='shifts')mountShifts(root,supabase,showToast,activeOrg);if(currentView==='leave')mountLeave(root,supabase,showToast,activeOrg,orgOnly?null:applyLeave);if(currentView==='teams')mountTeams(root,supabase,showToast,activeOrg);}
+function render(){$('#maxDays').value=state.data.settings?.maxConsecutiveDays??'';setHeading();$('#monthPicker').value=state.month;$$('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.view===currentView));const root=$('#viewRoot');root.innerHTML=({overview:renderOverview,roster:renderRoster,coverage:renderCoverage,team:renderTeam,changes:renderChanges,departments:()=>'',teams:()=>'',employees:()=>'',shifts:()=>'',leave:()=>''})[currentView]();bindViewActions();if(currentView==='departments')mountDepartments(root,supabase,showToast,activeOrg);if(currentView==='employees')mountEmployees(root,supabase,showToast,activeOrg);if(currentView==='shifts')mountShifts(root,supabase,showToast,activeOrg);if(currentView==='leave')mountLeave(root,supabase,showToast,activeOrg);if(currentView==='teams')mountTeams(root,supabase,showToast,activeOrg);}
 function renderOverview(){const r=ensureRoster(),s=rosterSummary(r),brands=state.data.brands.filter(b=>b.isActive),pods=state.data.pods;
   const singleResource=brands.filter(b=>state.data.bundles.filter(x=>x.brandId===b.id).length===1).length;const multiResource=brands.length-singleResource;const rosteredCount=state.data.employees.filter(e=>e.isRostered).length;
   const coverage=brands.map(b=>{const rows=r.demandRows.filter(x=>x.brandId===b.id);const req=rows.reduce((a,x)=>a+x.demand,0),got=rows.reduce((a,x)=>a+Math.min(x.assigned,x.demand),0);return {brand:b,req,got,pct:req?Math.round(got/req*100):100};}).sort((a,b)=>a.pct-b.pct).slice(0,7);
@@ -316,21 +316,29 @@ function bindViewActions(){
 }
 let orgOnly=false,activeOrg;
 function setOrgOnly(on){orgOnly=on;if(!on&&['departments','teams','employees','shifts','leave'].includes(currentView))currentView='overview';$$('.nav-item:not([data-view=departments]):not([data-view=teams]):not([data-view=employees]):not([data-view=shifts]):not([data-view=leave]),.heading-actions,#resetBtn').forEach(el=>el.style.display=on?'none':'');}
-function applyLeave(requests,records){
-  const {absences,unmatched}=syncLeave(requests,records,state.data.employees,state.data.absences);
+async function refreshLeave(){
+  if(orgOnly||!activeOrg||!cloudHydrated)return false;
+  const [leave,records]=await Promise.all(['leave_requests','employee_records'].map(t=>supabase.from(t).select('*').eq('organization_id',activeOrg)));
+  if(leave.error||records.error)throw leave.error||records.error;
+  const {absences,unmatched}=syncLeave(leave.data,records.data,state.data.employees,state.data.absences);
+  const key=list=>list.map(a=>`${a.employeeId}|${a.date}|${a.type}|${a.source??''}`).sort().join();
+  if(key(absences)===key(state.data.absences))return false;
   state.data.absences=absences;planComparison=null;
+  const clashes=(state.roster?.assignments??[]).filter(a=>absences.some(x=>x.source==='LEAVE_REQUEST'&&x.employeeId===a.employeeId&&x.date===a.date)).length;
   if(state.roster&&state.roster.status!=='PUBLISHED')revalidate();else save();
-  showToast(`${state.roster?.status==='PUBLISHED'?'Leave saved; the published roster was not changed.':'Approved leave applied.'}${unmatched.length?` No roster match for: ${unmatched.join(', ')}.`:''}`);
+  if(clashes||unmatched.length)showToast(`${clashes} roster assignments fall on approved leave.${unmatched.length?` No roster match for: ${unmatched.join(', ')}.`:''}`);
+  return true;
 }
-function navigate(view){if(orgOnly&&!['departments','teams','employees','shifts','leave'].includes(view))return;currentView=view;render();}
+const syncLeaveView=()=>refreshLeave().then(changed=>changed&&render()).catch(e=>showToast(`Could not check approved leave: ${e.message}`));
+function navigate(view){if(orgOnly&&!['departments','teams','employees','shifts','leave'].includes(view))return;currentView=view;render();syncLeaveView();}
 function refreshAfterConfiguration(message){archivePublishedRoster();state.roster=null;ensureRoster();save();render();showToast(message);}
 function removeRosterAssignment(id){if(!confirm('Remove this assignment? Coverage will be recalculated and may block publication.'))return;try{state.roster=removeAssignment(state.roster,id,state.data);audit('Roster assignment removed',`Assignment ${id}`);save();render();showToast('Assignment removed and roster revalidated.');}catch(err){showToast(err.message);}}
 function action(name){if(name==='compare-plans'){planComparison=compareRosterPlans({month:state.month,data:state.data,overrides:state.overrides});render();showToast('Four scheduling strategies compared.');}if(name==='clear-plan-comparison'){planComparison=null;render();}if(name==='load-demo')loadAssessmentDemo();if(name==='generate')generate();if(name==='absence')openAbsence();if(name==='publish')publish();if(name==='export')exportCsv();if(name==='revalidate')revalidate();if(name==='allocation')openAllocation();if(name==='add-employee')openMasterDialog('employee');if(name==='add-brand')openMasterDialog('brand');if(name==='add-pod')openMasterDialog('pod');if(name==='add-process')openMasterDialog('process');if(name==='demand-override')openDemandOverride();}
 function loadAssessmentDemo(){if(!confirm('Load the fictional assessment dataset (33 employees, 20 brands and 3 pods) into this workspace? Existing workspace data will be replaced.'))return;state=blankWorkspace();state.data=clone(seedData);state.month=state.month||monthNow();state.roster=generateRoster({month:state.month,data:state.data,overrides:[]});state.activeVersion=state.roster.id;audit('Assessment demo loaded','Loaded fictional 33-employee / 20-brand assessment dataset');save();render();showToast('Assessment demo data loaded.');}
 function resetToCleanWorkspace(){if(!confirm('Clear all employees, brands, pods, assignments, absences and roster history from this workspace? This change will sync to Supabase.'))return;state=blankWorkspace();state.roster=generateRoster({month:state.month,data:state.data,overrides:[]});audit('Workspace cleared','Returned to a clean, empty evaluation workspace');save();render();showToast('Workspace cleared and saved.');}
-function generate(){archivePublishedRoster();audit('Roster generated',`Draft generated for ${state.month}`);state.roster=generateRoster({month:state.month,data:state.data,overrides:state.overrides,strategy:selectedStrategy});state.activeVersion=state.roster.id;save();render();showToast(`Draft generated · ${state.roster.validation.hardCount} hard issue(s)`);}
+async function generate(){try{await refreshLeave();}catch(e){showToast(`Could not check approved leave: ${e.message}`);return;}archivePublishedRoster();audit('Roster generated',`Draft generated for ${state.month}`);state.roster=generateRoster({month:state.month,data:state.data,overrides:state.overrides,strategy:selectedStrategy});state.activeVersion=state.roster.id;save();render();showToast(`Draft generated · ${state.roster.validation.hardCount} hard issue(s)`);}
 function revalidate(){const r=ensureRoster();if(r.status==='PUBLISHED'){showToast('Published version is immutable. Generate a new draft to validate changes.');return;}r.validation=validateRoster(r,state.data);r.issues=r.validation.issues;r.demandRows=r.validation.demandRows;save();render();showToast(r.validation.valid?'Validation passed':'Validation complete · issues found');}
-async function publish(){
+async function publish(){try{await refreshLeave();}catch(e){showToast(`Could not check approved leave: ${e.message}`);return;}
   const r=ensureRoster();
   revalidate();
   if(!r.validation.valid){showToast('Publishing blocked: resolve all hard issues first.');return;}

@@ -24,3 +24,8 @@ test('approved leave reaches the scheduler by unique employee ID only', async ()
   assert.equal(roster.assignments.filter(a => a.employeeId === employee.id && a.date >= '2026-12-07' && a.date <= '2026-12-11').length, 0);
   assert.equal(syncLeave([leave('p1', 'CANCELLED')], records, seedData.employees, synced.absences).absences.length, 0);
 });
+
+test('generate and publish refresh approved leave first', async () => {
+  const app = (await import('node:fs')).readFileSync('src/app.js', 'utf8');
+  for (const name of ['generate', 'publish']) assert.match(app, new RegExp(`async function ${name}\\(\\)\\{\\s*try\\{await refreshLeave\\(\\)`));
+});
