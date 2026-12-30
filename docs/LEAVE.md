@@ -1,0 +1,7 @@
+# Leave balances (migration 023, apply after 022)
+
+Balances are the sum of `leave_ledger` entries, which cannot be edited or deleted. A leave type is balance-checked once it has a policy. Approval deducts calendar days (weekends and holidays included) in the same transaction and fails if the balance is too low, unless the active policy allows negatives. Cancelling approved leave posts a reversal. Leave approved before 023 was never deducted; account for it in opening balances.
+
+Accrual is run by HR or an Org Admin from the Leave page and is safe to repeat. It credits each whole period at its start to employees active on that date, with no proration. A capped period is recorded as zero so it is not granted later. No scheduler is configured.
+
+Not implemented: carry-forward, expiry, partial days, approval levels, leave notifications. Not run against PostgreSQL or a browser.

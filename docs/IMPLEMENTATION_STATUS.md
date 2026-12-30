@@ -29,3 +29,6 @@ Minimum rest hours apply in the app (generation, manual edits, replacements, val
 
 ## 022 rest and team shifts
 Rest is calculated from actual intervals, including neighbouring published months, in the app and at publication. Team restrictions use current membership and apply to linked shifts only. Supersedes the earlier rest and team notes. Not run against PostgreSQL or a browser. Apply 022 before using this code. Leave policies, ledger and multi-level approval are not implemented.
+
+## 023 leave ledger
+Policies, accrual and ledger: see docs/LEAVE.md. Unverified.
