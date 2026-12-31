@@ -1,4 +1,6 @@
 const CODES = {
+  'deadlock detected': 'The system was busy and nothing was saved. Try again.',
+  YEAR_CLOSED: 'That leave year is closed. Ask HR to post an adjustment dated after it.',
   NOT_CURRENT_APPROVER: 'This request is waiting for a different approver.',
   REASON_REQUIRED: 'Enter a reason to reject.',
   APPROVAL_STAGES_PENDING: 'This request still has approval steps to complete.',

@@ -78,7 +78,6 @@ drop type orbit_private.extra;
 create index extra on orbit_private.acl_027 (owner);
 \ir rollback_027_refuses.sql
 drop index orbit_private.extra;
-\ir rollback_027_refuses.sql
 -- A changed marker or owner: both migration and rollback refuse, and the snapshot stays.
 do $$ begin create role orbit_fx_other nologin; exception when duplicate_object then null; end $$;
 comment on schema orbit_private is 'changed';

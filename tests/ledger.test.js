@@ -26,3 +26,9 @@ test('policy settings that the database would reject are caught first', async ()
   assert.equal(validatePolicy({ ...base, deduction: 'WORKING_DAYS', work_days: [1] }), null);
   assert.match(validatePolicy({ ...base, ends_on: '2025-12-31' }), /end date/);
 });
+
+test('expiry lowers the balance, alongside carry entries', async () => {
+  const entry = (kind, amount) => ({ employee_id: 'e', leave_type_id: 't', kind, amount });
+  const [row] = balances([entry('ADJUSTMENT', 10), entry('CARRY_FORWARD', 0), entry('EXPIRY', -6)]);
+  assert.equal(row.available, 4);
+});

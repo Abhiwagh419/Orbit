@@ -2,6 +2,7 @@
 \ir ledger_rls.sql
 reset role;
 \ir ../../supabase/migrations/024_leave_corrections.sql
+\ir ../../supabase/migrations/031_reconciliation_duplicate_guard.sql
 set role authenticated;
 update leave_types set tracking = 'UNTRACKED';
 update leave_requests set status = 'APPROVED' where start_date = '2031-04-01';

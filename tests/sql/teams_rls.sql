@@ -1,5 +1,6 @@
 -- SCRATCH plain PostgreSQL only. Runs the department checks first; changes persist.
 \ir departments_rls.sql
+\ir legacy_isolation.sql
 set test.uid = '';
 \ir ../../supabase/migrations/012_teams.sql
 create function public.must_fail(q text, code text) returns void language plpgsql as $$

@@ -1,4 +1,4 @@
-﻿-- SCRATCH plain PostgreSQL only (stubs the auth schema). Use a throwaway database: changes persist.
+-- SCRATCH plain PostgreSQL only (stubs the auth schema). Use a throwaway database: changes persist.
 \set ON_ERROR_STOP 1
 do $$ begin create role anon; exception when duplicate_object then null; end $$;
 do $$ begin create role authenticated; exception when duplicate_object then null; end $$;

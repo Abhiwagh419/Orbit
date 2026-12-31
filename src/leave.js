@@ -1,3 +1,4 @@
+import { withRetry } from './retry.js';
 import { leaveError } from './leaveErrors.js';
 import { mountLedger } from './ledger.js';
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -8,22 +9,13 @@ export function leaveActions(r, { own, approver, today }) {
   return open ? ['APPROVED', 'REJECTED', 'CANCELLED'] : live ? ['CANCELLED'] : [];
 }
 
+// What a reader needs to know about a request's approval chain.
 export function stageSummary(steps, status) {
   if (!steps.length) return '';
-
-  const ordered = [...steps].sort((a, b) => a.step - b.step);
-  const label = s => s.approver.replaceAll('_', ' ').toLowerCase();
-
-  const done = ordered
-    .filter(s => s.status !== 'PENDING')
-    .map(s => `${label(s)} ${s.status.toLowerCase()}${s.overridden ? ' (admin override)' : ''}${s.comment ? `: ${s.comment}` : ''}`);
-
-  const next = status === 'PENDING' ? ordered.find(s => s.status === 'PENDING') : null;
-
-  return [
-    next ? `waiting for ${label(next)}, step ${next.step} of ${ordered[ordered.length - 1].step}` : '',
-    ...done
-  ].filter(Boolean).join('; ');
+  const ordered = [...steps].sort((a, b) => a.step - b.step), label = s => s.approver.replaceAll('_', ' ').toLowerCase();
+  const done = ordered.filter(s => s.status !== 'PENDING').map(s => `${label(s)} ${s.status.toLowerCase()}${s.overridden ? ' (admin override)' : ''}${s.comment ? `: ${s.comment}` : ''}`);
+  const next = status === 'PENDING' ? ordered.findIndex(s => s.status === 'PENDING') : -1;
+  return [next < 0 ? '' : `waiting for ${label(ordered[next])}, step ${next + 1} of ${ordered.length}`, ...done].filter(Boolean).join('; ');
 }
 
 export async function mountLeave(root, client, toast, orgId) {
@@ -46,7 +38,7 @@ export async function mountLeave(root, client, toast, orgId) {
     let busy = false;
     const save = async work => {
       if (busy) return; busy = true;
-      try { check(await work()); toast('Saved.'); await mountLeave(root, client, toast, orgId); }
+      try { check(await withRetry(work)); toast('Saved.'); await mountLeave(root, client, toast, orgId); }
       catch (e) { toast(leaveError(e)); busy = false; }
     };
     const submit = (selector, table, extra) => host.querySelector(selector)?.addEventListener('submit', e => {
